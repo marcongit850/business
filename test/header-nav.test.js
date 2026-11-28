@@ -44,6 +44,7 @@ test("every page header keeps a one-tap Login link and an accessible menu button
     const about = name === "HOME" ? 'href="#about"' : 'href="/#about"';
     const issues = name === "HOME" ? 'href="#issues"' : 'href="/#issues"';
     assert.ok(header.includes(about), name);
+    assert.ok(header.includes('href="/our-why">Our Why</a>'), name);
     assert.ok(header.includes(issues), name);
     assert.ok(html.includes('addEventListener("click"'), name);
     assert.ok(html.includes('event.key === "Escape"'), name);

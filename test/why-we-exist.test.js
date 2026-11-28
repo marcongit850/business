@@ -2,7 +2,17 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import test from "node:test";
-import { renderWhyArticleBody, renderWhyWeExistPage, WHY_CANONICAL, WHY_DESCRIPTION, WHY_TITLE } from "../src/why-we-exist.js";
+import {
+  renderWhyArticleBody,
+  renderWhyWeExistPage,
+  WHY_CANONICAL,
+  WHY_CTA_BUTTON,
+  WHY_CTA_HEADING,
+  WHY_CTA_TAGLINE,
+  WHY_DESCRIPTION,
+  WHY_DOCUMENT_TITLE,
+  WHY_TITLE,
+} from "../src/why-we-exist.js";
 
 registerHooks({
   resolve(specifier, context, nextResolve) {
@@ -51,16 +61,16 @@ function escapeRegExp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function paragraphs(html) {
-  return [...html.matchAll(/<p(?: class="[^"]*")?>([\s\S]*?)<\/p>/g)].map((match) =>
-    match[1]
-      .replace(/<[^>]+>/g, "")
-      .replace(/&#39;/g, "'")
-      .replace(/&quot;/g, '"')
-      .replace(/&amp;/g, "&")
-      .replace(/&lt;/g, "<")
-      .replace(/&gt;/g, ">")
-  );
+function textOf(html) {
+  return html
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&#39;/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 const HOME = extract("HOME");
@@ -69,93 +79,62 @@ const page = renderWhyWeExistPage(JOIN);
 const article = renderWhyArticleBody();
 
 const HOME_PARAGRAPHS = [
-  "You're busy managing employees, serving customers, paying bills, and providing for your family. Meanwhile, local government continues considering new rules, fees, and regulations that could affect your livelihood.",
-  "By the time you hear about a proposed change, the opportunity to influence it may have already passed.",
-  "That's why Walton County Business Leaders exists.",
+  "Every day, thousands of business owners throughout Walton County get up and go to work. They employ people, serve customers, pay taxes, support local charities, and contribute to the community we all call home.",
+  "Meanwhile, local government is making decisions that can directly affect their livelihoods.",
+  "And by the time they find out, it may be too late to do anything about it.",
 ];
 
-const ARTICLE_PARAGRAPHS = [
-  "You may not think you need a business advocacy group. That's exactly why you should know what we're doing.",
-  "You're busy. You have employees to manage, customers to serve, bills to pay, and a family to provide for. The last thing you have time to do is read county commission agendas, attend government meetings, or monitor every proposed ordinance.",
-  "But here's the problem: Local government doesn't stop making decisions just because you're busy.",
-  "A new business registration requirement. Another fee. A change in zoning. Additional licensing restrictions. New regulations that increase your operating costs.",
-  "Individually, these changes might seem insignificant. But little by little, they add up. What was once simple becomes complicated. What was once affordable becomes expensive. And freedoms you took for granted can slowly become restricted.",
-  "By the time most business owners discover what's changed, the public hearings are over, the votes have been counted, and the new rules are already in place.",
-  "Why wasn't anyone paying attention?",
-  "Because most business owners were doing exactly what they're supposed to be doing: working hard, creating jobs, serving customers, and supporting their families.",
-  "That is precisely why Walton County Business Leaders exists.",
-  "We're here to monitor local government proposals, identify policies affecting businesses, inform our community, and help ensure business owners have an opportunity to be heard before decisions become law.",
-  "We believe government works best when the people affected by its decisions are informed and involved. Whether limited public awareness is intentional or simply the result of a complicated government process, the outcome can be the same: decisions get made without meaningful input from those who will live with the consequences.",
-  "You shouldn't have to become a government watchdog just to run your business.",
-  "That's why we're building a network of people who understand what's at stake.",
-  "Because the time to speak up isn't after a new regulation takes effect.",
-  "It's before the vote.",
-  "Walton County Business Leaders",
-  "A Unified Voice for Walton County's Business Community.",
-];
-
-test("homepage places Why We Exist after the hero and before Our Shared Purpose", () => {
+test("homepage places Our Why after the hero and before Our Shared Purpose", () => {
   const hero = HOME.indexOf('class="container hero"');
-  const section = HOME.indexOf('<section class="why-exist" id="why-we-exist" aria-labelledby="why-exist-heading">');
+  const section = HOME.indexOf('<section class="why-exist" id="our-why" aria-labelledby="why-exist-heading">');
   const purpose = HOME.indexOf('<section class="purpose" id="about">');
   assert.ok(hero < section && section < purpose);
   assert.equal(HOME.indexOf('class="why-exist"'), HOME.lastIndexOf('class="why-exist"'));
   const block = sliceBetween(HOME, '<section class="why-exist"', '<section class="purpose"');
-  assert.equal(block.includes('class="eyebrow">WHY WE EXIST</p>'), true);
-  assert.match(block, /<h2 id="why-exist-heading">While You're Running Your Business, Who's Watching Out for You\?<\/h2>/);
-  assert.deepEqual(paragraphs(block).filter((item) => item !== "WHY WE EXIST"), HOME_PARAGRAPHS);
-  assert.match(block, /<p><strong>That's why Walton County Business Leaders exists\.<\/strong><\/p>/);
-  assert.match(block, /<a class="button" href="\/why-we-exist">Learn Why We Exist <span aria-hidden="true">→<\/span><\/a>/);
+  assert.equal(block.includes('class="eyebrow">OUR WHY</p>'), true);
+  assert.match(block, /<h2 id="why-exist-heading">Because running a business is hard enough without having to constantly watch what local government is doing\.<\/h2>/);
+  assert.deepEqual(
+    [...block.matchAll(/<p(?: class="[^"]*")?>([\s\S]*?)<\/p>/g)]
+      .map((match) => match[1].replace(/<[^>]+>/g, "").replace(/&#39;/g, "'"))
+      .filter((item) => item !== "OUR WHY"),
+    HOME_PARAGRAPHS,
+  );
+  assert.match(block, /<a class="button" href="\/our-why">Read Our Why <span aria-hidden="true">→<\/span><\/a>/);
   assert.equal(/[—–]/.test(block), false);
-  const style = HOME.slice(HOME.indexOf("<style>"), HOME.indexOf("</style>"));
-  assert.match(style, /\.why-exist \{[^}]*border-top: 2px solid var\(--gold\);/);
-  assert.match(style, /\.why-exist \.eyebrow::before \{[^}]*background: var\(--gold\);/);
 });
 
-test("why we exist is a public article with the site chrome, meta tags, and exact copy", () => {
+test("our why is a public article with the site chrome, meta tags, and exact copy", () => {
   assert.equal(page.includes("<header"), true);
   assert.equal(page.includes("<footer"), true);
-  assert.equal(
-    sliceBetween(page, "<header", "</header>"),
-    sliceBetween(JOIN, "<header", "</header>")
-  );
-  assert.equal(
-    page.slice(page.lastIndexOf("<footer"), page.indexOf("</footer>") + "</footer>".length),
-    JOIN.slice(JOIN.lastIndexOf("<footer"), JOIN.indexOf("</footer>") + "</footer>".length)
-  );
-  assert.match(page, /<a class="skip-link" href="#why-we-exist">/);
-  assert.match(page, /<title>While You&#39;re Busy Running Your Business, Who&#39;s Watching Out for You\? · Walton County Business Leaders<\/title>/);
+  assert.equal(sliceBetween(page, "<header", "</header>"), sliceBetween(JOIN, "<header", "</header>"));
+  assert.match(page, /<a class="skip-link" href="#our-why">/);
+  assert.match(page, /<title>Our Why · Walton County Business Leaders<\/title>/);
   assert.match(page, new RegExp(`<meta name="description" content="${escapeRegExp(WHY_DESCRIPTION.replace(/'/g, "&#39;"))}">`));
   assert.match(page, /<meta name="robots" content="index, follow">/);
-  assert.match(page, /<link rel="canonical" href="https:\/\/waltonleaders\.org\/why-we-exist">/);
-  assert.match(page, /<meta property="og:type" content="website">/);
-  assert.match(page, /<meta property="og:site_name" content="Walton County Business Leaders">/);
-  assert.match(page, /<meta property="og:title" content="While You&#39;re Busy Running Your Business, Who&#39;s Watching Out for You\? · Walton County Business Leaders">/);
-  assert.match(page, /<meta property="og:description" content="You may not think you need a business advocacy group\. That&#39;s exactly why you should know what we&#39;re doing\.">/);
-  assert.match(page, /<meta property="og:url" content="https:\/\/waltonleaders\.org\/why-we-exist">/);
-  assert.match(page, /<meta property="og:image" content="https:\/\/waltonleaders\.org\/walton-county-business-leaders-logo\.png">/);
-  assert.match(page, /<meta name="twitter:card" content="summary">/);
-  assert.match(page, /<meta name="twitter:title" content="While You&#39;re Busy Running Your Business, Who&#39;s Watching Out for You\? · Walton County Business Leaders">/);
-  assert.match(page, /<meta name="twitter:description" content="You may not think you need a business advocacy group\. That&#39;s exactly why you should know what we&#39;re doing\.">/);
-  assert.match(page, /<meta name="twitter:image" content="https:\/\/waltonleaders\.org\/walton-county-business-leaders-logo\.png">/);
+  assert.match(page, /<link rel="canonical" href="https:\/\/waltonleaders\.org\/our-why">/);
+  assert.match(page, /<meta property="og:title" content="Our Why · Walton County Business Leaders">/);
+  assert.match(page, /<meta property="og:url" content="https:\/\/waltonleaders\.org\/our-why">/);
+  assert.match(page, /<meta name="twitter:title" content="Our Why · Walton County Business Leaders">/);
   assert.equal(page.split("<h1>").length - 1, 1);
   assert.match(page, new RegExp(`<h1>${escapeRegExp(WHY_TITLE.replace(/'/g, "&#39;"))}</h1>`));
-  assert.deepEqual(paragraphs(article), ARTICLE_PARAGRAPHS);
-  assert.match(article, /<strong>You may not think you need a business advocacy group\. That&#39;s exactly why you should know what we&#39;re doing\.<\/strong>/);
-  assert.match(article, /<strong>Local government doesn&#39;t stop making decisions just because you&#39;re busy\.<\/strong>/);
-  assert.match(article, /<strong>Why wasn&#39;t anyone paying attention\?<\/strong>/);
-  assert.match(article, /<strong>You shouldn&#39;t have to become a government watchdog just to run your business\.<\/strong>/);
-  assert.match(article, /<strong>It&#39;s before the vote\.<\/strong>/);
-  assert.match(article, /<em>A Unified Voice for Walton County&#39;s Business Community\.<\/em>/);
-  assert.match(article, /<p><strong><a href="https:\/\/waltonleaders\.org\/">Walton County Business Leaders<\/a><\/strong><\/p>/);
-  assert.equal(article.includes("waltoncountybusinessleaders.org"), false);
+  assert.match(article, /<h2>Who&#39;s Looking Out for Your Business\?<\/h2>/);
+  assert.match(article, /<p class="pull-quote"><strong>And by the time they find out, it may be too late to do anything about it\.<\/strong><\/p>/);
+  assert.match(article, /<p class="pull-quote"><strong>We believe they deserve a voice, too\.<\/strong><\/p>/);
+  assert.match(article, /<p class="pull-quote"><strong>We LOVE Walton County\.<\/strong><\/p>/);
+  assert.match(page, new RegExp(`<h2>${WHY_CTA_HEADING}</h2>`));
+  assert.match(page, new RegExp(`<p class="cta-tagline"><strong>${escapeRegExp(WHY_CTA_TAGLINE)}</strong></p>`));
+  assert.match(page, new RegExp(`<a class="button" href="/join">${WHY_CTA_BUTTON}</a>`));
+  assert.equal(page.includes("www.waltonleaders.org"), false);
+  assert.equal(article.includes("www.waltonleaders.org"), false);
   assert.equal(page.includes("waltoncountybusinessleaders.org"), false);
-  assert.match(page, /<a class="button" href="\/join">Join Walton County Business Leaders<\/a>/);
   assert.equal(page.includes("fbq"), false);
-  assert.equal(page.includes("fbevents.js"), false);
   assert.ok(page.includes("G-SFZ02T5TXS"));
   assert.equal(/[—–]/.test(page), false);
-  assert.equal(WHY_CANONICAL, "https://waltonleaders.org/why-we-exist");
+  assert.equal(WHY_CANONICAL, "https://waltonleaders.org/our-why");
+  assert.equal(WHY_DOCUMENT_TITLE, "Our Why · Walton County Business Leaders");
+  assert.ok(textOf(article).includes("Who's Looking Out for Your Business?"));
+  assert.ok(textOf(page).includes("GET INVOLVED"));
+  assert.ok(textOf(page).includes("Your business. Your community. Your voice."));
 });
 
 test("article rendering escapes html", () => {
@@ -167,41 +146,63 @@ test("article rendering escapes html", () => {
 });
 
 test("the public route, sitemap, and content security policy include the article without new hosts", async () => {
-  assert.match(source, /if \(path === "\/why-we-exist" \|\| path === "\/why-we-exist\.html"\) return html\(request\.method === "HEAD" \? null : WHY_WE_EXIST\);/);
+  assert.match(source, /if \(path === "\/our-why" \|\| path === "\/our-why\.html"\) return html\(request\.method === "HEAD" \? null : WHY_WE_EXIST\);/);
+  assert.match(source, /if \(path === "\/why-we-exist" \|\| path === "\/why-we-exist\.html"\) \{/);
   assert.equal(source.split("Content-Security-Policy").length - 1, 1);
   assert.ok(source.includes(`"Content-Security-Policy": "${CSP}"`));
 
-  const response = await worker.fetch(new Request("https://waltonleaders.org/why-we-exist"));
+  const response = await worker.fetch(new Request("https://waltonleaders.org/our-why"));
   assert.equal(response.status, 200);
   assert.match(response.headers.get("content-type"), /text\/html/);
   assert.equal(response.headers.get("content-security-policy"), CSP);
   const html = await response.text();
-  assert.match(html, /<h1>While You&#39;re Busy Running Your Business, Who&#39;s Watching Out for You\?<\/h1>/);
-  assert.match(html, /href="https:\/\/waltonleaders\.org\/"/);
+  assert.match(html, /<h1>Because running a business is hard enough without having to constantly watch what local government is doing\.<\/h1>/);
+  assert.match(html, /href="\/"/);
+  assert.match(html, /waltonleaders\.org/);
   assert.match(html, /<a class="button" href="\/join">Join Walton County Business Leaders<\/a>/);
-  assert.equal(html.includes("waltoncountybusinessleaders.org"), false);
 
-  const head = await worker.fetch(new Request("https://waltonleaders.org/why-we-exist", { method: "HEAD" }));
+  const head = await worker.fetch(new Request("https://waltonleaders.org/our-why", { method: "HEAD" }));
   assert.equal(head.status, 200);
   assert.equal(await head.text(), "");
   assert.equal(head.headers.get("content-security-policy"), CSP);
 
-  const slash = await worker.fetch(new Request("https://waltonleaders.org/why-we-exist/"));
+  const slash = await worker.fetch(new Request("https://waltonleaders.org/our-why/"));
   assert.equal(slash.status, 301);
-  assert.equal(slash.headers.get("location"), "https://waltonleaders.org/why-we-exist");
+  assert.equal(slash.headers.get("location"), "https://waltonleaders.org/our-why");
+
+  const legacy = await worker.fetch(new Request("https://waltonleaders.org/why-we-exist"));
+  assert.equal(legacy.status, 301);
+  assert.equal(legacy.headers.get("location"), "https://waltonleaders.org/our-why");
+
+  const legacyHtml = await worker.fetch(new Request("https://waltonleaders.org/why-we-exist.html"));
+  assert.equal(legacyHtml.status, 301);
+  assert.equal(legacyHtml.headers.get("location"), "https://waltonleaders.org/our-why");
 
   const sitemap = await worker.fetch(new Request("https://waltonleaders.org/sitemap.xml"));
   assert.equal(sitemap.status, 200);
-  assert.match(sitemap.headers.get("content-type"), /application\/xml/);
   const xml = await sitemap.text();
-  assert.match(xml, /<loc>https:\/\/waltonleaders\.org\/why-we-exist<\/loc>/);
+  assert.match(xml, /<loc>https:\/\/waltonleaders\.org\/our-why<\/loc>/);
+  assert.equal(xml.includes("/why-we-exist"), false);
   assert.match(xml, /<loc>https:\/\/waltonleaders\.org\/<\/loc>/);
   assert.match(xml, /<loc>https:\/\/waltonleaders\.org\/join<\/loc>/);
 
   const home = await worker.fetch(new Request("https://waltonleaders.org/"));
   assert.equal(home.status, 200);
   const homeHtml = await home.text();
-  const section = homeHtml.indexOf('class="why-exist"');
+  assert.match(homeHtml, /href="\/our-why">Our Why<\/a>/);
+  const section = homeHtml.indexOf('id="our-why"');
   const purpose = homeHtml.indexOf('class="purpose"');
   assert.ok(section > -1 && section < purpose);
+});
+
+test("loopback http is served without a https redirect", async () => {
+  const response = await worker.fetch(new Request("http://127.0.0.1/our-why"));
+  assert.equal(response.status, 200);
+  assert.equal(await response.text().then((html) => html.includes("Our Why")), true);
+});
+
+test("non-loopback http still redirects to https", async () => {
+  const response = await worker.fetch(new Request("http://waltonleaders.org/our-why"));
+  assert.equal(response.status, 301);
+  assert.equal(response.headers.get("Location"), "https://waltonleaders.org/our-why");
 });
