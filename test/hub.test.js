@@ -25,6 +25,7 @@ import {
   validateIngest,
   validateProfile,
 } from "../src/validate.js";
+import { sampleJoinAnswers } from "../src/join-questions.js";
 
 function pngChunk(type, data) {
   const body = Buffer.concat([Buffer.from(type), data]);
@@ -147,7 +148,7 @@ test("ingest accepts the builders contract and rejects bad input", () => {
     email: "Ada@Example.com",
     submitted_at: new Date().toISOString(),
     source_url: "https://waltonbuildersnetwork.org/join",
-    fields: { phone: "555-0100" },
+    fields: { phone: "555-0100", ...sampleJoinAnswers() },
   });
   assert.equal(good.value.email, "ada@example.com");
   assert.equal(good.value.network, "builders");

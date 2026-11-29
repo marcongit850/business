@@ -8,6 +8,14 @@ import { loginNetworkFromUrl } from "./networks.js";
 import { normalizeReferralCode } from "./points.js";
 import { escapeHtml, safeReturnPath } from "./text.js";
 import { renderWhyWeExistPage } from "./why-we-exist.js";
+import {
+  applyJoinQuestions,
+  BUSINESS_SITE,
+  joinAnswersEmailLines,
+  renderMemberGuidelinesPage,
+  validateJoinAnswers,
+  withGuidelinesFooter,
+} from "./join-questions.js";
 
 const HUB_NAV_SCRIPT = `<script>
 (function () {
@@ -65,7 +73,7 @@ function pageHeaders(type) {
 }
 
 function html(body) {
-  return new Response(withMemberHubLink(body), { headers: pageHeaders("text/html; charset=utf-8") });
+  return new Response(withMemberHubLink(withGuidelinesFooter(body, BUSINESS_SITE)), { headers: pageHeaders("text/html; charset=utf-8") });
 }
 
 function text(status, body) {
@@ -84,13 +92,15 @@ function field(form, name) {
   return clean(form.get(name));
 }
 
+const MEMBER_GUIDELINES = renderMemberGuidelinesPage(JOIN, BUSINESS_SITE);
+
 function joinPage(ref) {
   const code = normalizeReferralCode(ref);
   const hidden = `<input type="hidden" name="ref" value="${escapeHtml(code)}">`;
-  return JOIN.replace(
+  return applyJoinQuestions(JOIN.replace(
     '<form class="apply-form" action="/join" method="post">',
     `<form class="apply-form" action="/join" method="post">\n          ${hidden}`,
-  );
+  ));
 }
 
 function rawEmail(replyTo, subject, body) {
@@ -115,7 +125,7 @@ async function sendMail(env, replyTo, subject, body) {
 const CANONICAL_ORIGIN = "https://waltonleaders.org";
 const WWW_HOST = "www.waltonleaders.org";
 const ROBOTS_TXT = "User-agent: *\nAllow: /\nDisallow: /login\nDisallow: /admin\nDisallow: /hub\nDisallow: /received\n\nSitemap: https://waltonleaders.org/sitemap.xml\n";
-const SITEMAP_XML = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n  <url><loc>https://waltonleaders.org/</loc></url>\n  <url><loc>https://waltonleaders.org/join</loc></url>\n  <url><loc>https://waltonleaders.org/our-why</loc></url>\n</urlset>\n";
+const SITEMAP_XML = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n  <url><loc>https://waltonleaders.org/</loc></url>\n  <url><loc>https://waltonleaders.org/join</loc></url>\n  <url><loc>https://waltonleaders.org/our-why</loc></url>\n  <url><loc>https://waltonleaders.org/member-guidelines</loc></url>\n</urlset>\n";
 
 
 function isLoopback(hostname) {
@@ -179,7 +189,8 @@ export default {
         const years = field(form, "years_in_walton");
         const website = field(form, "website");
         const about = String(form.get("about") || "").trim();
-        if (!name || !isEmail(email) || !phone || !company || !role || !industry || !years) {
+        const answers = validateJoinAnswers(form);
+        if (!name || !isEmail(email) || !phone || !company || !role || !industry || !years || answers.error) {
           return text(400, "Please fill in all required fields with a valid email.");
         }
         await recordBusinessApplication(env, {
@@ -196,6 +207,7 @@ export default {
             years_in_walton: years,
             website,
             about,
+            ...answers.value,
           },
         }, ctx);
         await sendMail(
@@ -216,6 +228,8 @@ export default {
             "",
             "About:",
             about || "(not provided)",
+            "",
+            ...joinAnswersEmailLines(answers.value),
           ].join("\n")
         );
         return Response.redirect(new URL("/received?for=join", request.url), 303);
@@ -240,6 +254,7 @@ export default {
       return Response.redirect(`${CANONICAL_ORIGIN}/our-why`, 301);
     }
     if (path === "/our-why" || path === "/our-why.html") return html(request.method === "HEAD" ? null : WHY_WE_EXIST);
+    if (path === "/member-guidelines" || path === "/member-guidelines.html") return html(request.method === "HEAD" ? null : MEMBER_GUIDELINES);
     const loginNetwork = loginNetworkFromUrl(url);
     if (path === "/login" || path === "/login.html" || (loginNetwork && path.startsWith("/login/"))) {
       const sent = url.searchParams.get("sent") === "1";

@@ -8,6 +8,7 @@ import { ISSUE_STATUSES, issueStatusLabel } from "./issues.js";
 import { NETWORK_IDS, networkById, networkList } from "./networks.js";
 import { PWA_SHORT_NAMES, pwaAppleTouchPath, pwaManifestPath } from "./pwa.js";
 import { escapeHtml, externalUrl, formatLoginWhen, formatWhen, isEmail, networkLabel, phoneDisplay, phoneHref, renderMarkdown, safeUrl } from "./text.js";
+import { JOIN_ANSWER_KEYS, JOIN_ANSWER_LABELS } from "./join-questions.js";
 
 const CSS = `
 .hub-main { padding: 42px 0 88px; }
@@ -145,6 +146,7 @@ a.flag-button, button.flag-button {
   .field-row { grid-template-columns: 1fr 1.4fr auto; align-items: end; }
   .response-grid { grid-template-columns: 1fr 1fr; }
   .response-wide { grid-column: 1 / -1; }
+.response-pre dd { white-space: pre-wrap; }
   .kv-row { grid-template-columns: minmax(148px, 210px) minmax(0, 1fr); column-gap: 16px; align-items: start; }
 }
 @media (max-width: 800px) {
@@ -793,9 +795,10 @@ const RESPONSE_LABELS = {
   trade: "Trade",
   business: "Business",
   seasons: "Seasons",
+  ...JOIN_ANSWER_LABELS,
 };
 
-const RESPONSE_ORDER = ["name", "email", "phone", "company", "role", "industry", "years_in_walton", "website", "trade", "business", "seasons"];
+const RESPONSE_ORDER = ["name", "email", "phone", "company", "role", "industry", "years_in_walton", "website", "trade", "business", "seasons", "about", ...JOIN_ANSWER_KEYS];
 
 function responseLabel(key) {
   if (RESPONSE_LABELS[key]) return RESPONSE_LABELS[key];
@@ -804,18 +807,21 @@ function responseLabel(key) {
   return words.split(" ").map((word) => (word ? word.charAt(0).toUpperCase() + word.slice(1) : "")).join(" ");
 }
 
+const TRAILING_ANSWERS = new Set(["about", ...JOIN_ANSWER_KEYS]);
+
 function orderedResponses(fields) {
   const entries = Object.entries(fields || {}).filter(([key]) => String(key).trim());
   const known = [];
   const extras = [];
-  const about = [];
+  const trailing = [];
   for (const entry of entries) {
-    if (String(entry[0]).toLowerCase() === "about") about.push(entry);
+    if (TRAILING_ANSWERS.has(entry[0])) trailing.push(entry);
     else if (RESPONSE_ORDER.includes(entry[0])) known.push(entry);
     else extras.push(entry);
   }
   known.sort((a, b) => RESPONSE_ORDER.indexOf(a[0]) - RESPONSE_ORDER.indexOf(b[0]));
-  return [...known, ...extras, ...about];
+  trailing.sort((a, b) => RESPONSE_ORDER.indexOf(a[0]) - RESPONSE_ORDER.indexOf(b[0]));
+  return [...known, ...extras, ...trailing];
 }
 
 function responseValue(key, value) {
@@ -841,12 +847,17 @@ function responseValue(key, value) {
   return escapeHtml(trimmed);
 }
 
+const WIDE_ANSWERS = new Set(["about", "involvement_why", "group_focus", "hear_about", "help_ways", "office_details", "guidelines_agreed", "guidelines_agreed_at"]);
+const PRE_ANSWERS = new Set(["about", "involvement_why", "group_focus", "help_ways"]);
+
 function fieldList(fields) {
   const entries = orderedResponses(fields);
   if (!entries.length) return "<p>No answers were stored.</p>";
   const items = entries.map(([key, value]) => {
-    const wide = String(key).toLowerCase() === "about" ? " response-wide" : "";
-    return `<div class="response-item${wide}"><dt>${escapeHtml(responseLabel(key))}</dt><dd>${responseValue(key, value)}</dd></div>`;
+    const lower = String(key).toLowerCase();
+    const wide = WIDE_ANSWERS.has(lower) ? " response-wide" : "";
+    const pre = PRE_ANSWERS.has(lower) ? " response-pre" : "";
+    return `<div class="response-item${wide}${pre}"><dt>${escapeHtml(responseLabel(key))}</dt><dd>${responseValue(key, value)}</dd></div>`;
   }).join("");
   return `<dl class="card response-grid">${items}</dl>`;
 }

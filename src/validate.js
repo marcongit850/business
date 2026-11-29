@@ -1,6 +1,7 @@
 import { networkId, NETWORK_IDS } from "./networks.js";
 import { normalizeReferralCode } from "./points.js";
 import { cleanLine, isEmail, isSlug, safeUrl, slugify } from "./text.js";
+import { validateJoinAnswers } from "./join-questions.js";
 
 export const NETWORKS = NETWORK_IDS;
 export const CONTENT_TYPES = ["page", "announcement", "resource", "post"];
@@ -44,6 +45,9 @@ export function validateIngest(body) {
   if (typeof body.ref === "string") ref = normalizeReferralCode(body.ref);
   if (!ref && typeof fields.ref === "string") ref = normalizeReferralCode(fields.ref);
   delete fields.ref;
+  const answers = validateJoinAnswers(fields, { agreedAt: new Date(submitted).toISOString() });
+  if (answers.error) return { error: "Invalid input" };
+  Object.assign(fields, answers.value);
   return {
     value: {
       network: body.network,
