@@ -15,6 +15,7 @@ import {
   referralJoinUrl,
   summarizePoints,
 } from "../src/points.js";
+import { sampleJoinAnswers, sampleJoinFormFields } from "../src/join-questions.js";
 import { validateIngest } from "../src/validate.js";
 import { openHubDb } from "./d1.js";
 
@@ -132,7 +133,7 @@ function backfillSql() {
   return sql.slice(start);
 }
 
-function ingestBody(network, email, ref, fields = { phone: "555-0100" }) {
+function ingestBody(network, email, ref, fields = {}) {
   return {
     network,
     name: "New Applicant",
@@ -140,7 +141,7 @@ function ingestBody(network, email, ref, fields = { phone: "555-0100" }) {
     submitted_at: new Date().toISOString(),
     source_url: NETWORKS[network].join,
     ref,
-    fields,
+    fields: { phone: "555-0100", ...sampleJoinAnswers(), ...fields },
   };
 }
 
@@ -497,6 +498,7 @@ test("the business join page keeps ref and stores the referrer", async () => {
     formData.set("industry", "Retail");
     formData.set("years_in_walton", "4");
     formData.set("ref", ADA_CODE);
+    for (const [key, value] of Object.entries(sampleJoinFormFields())) formData.set(key, value);
     const posted = await worker.fetch(new Request("https://waltonleaders.org/join", { method: "POST", body: formData }), env, ctx);
     assert.equal(posted.status, 303);
     const saved = await db.prepare("SELECT referral_code, referrer_member_id, network FROM applications WHERE email = 'join@example.com'").bind().first();
