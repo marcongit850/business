@@ -1537,16 +1537,17 @@ export function renderMemberIdeas({ session, rows, message = "", env } = {}) {
 
 export function renderFlaggedIssues({ session, rows, counts = null, sort = "", env } = {}) {
   const board = counts instanceof Map;
-  const stat = (row) => (board ? counts.get(row.id) || { votes: 0, comments: 0, board_visible: 0 } : null);
+  const stat = (row) => (board ? counts.get(row.id) || { support: 0, oppose: 0, comments: 0, board_visible: 0 } : null);
   const sorted = board && sort === "votes"
-    ? [...rows].sort((a, b) => (stat(b).votes - stat(a).votes) || String(b.created_at).localeCompare(String(a.created_at)))
+    ? [...rows].sort((a, b) => (stat(b).support - stat(a).support) || String(b.created_at).localeCompare(String(a.created_at)))
     : rows;
-  const cols = board ? 8 : 5;
+  const cols = board ? 9 : 5;
   const bodyRows = sorted.length
     ? sorted.map((row) => {
       const extra = board
         ? `<td><span class="pill">${stat(row).board_visible ? "On the board" : stat(row).accepted_at ? "Hidden" : "Private"}</span></td>
-        <td>${stat(row).votes}</td>
+        <td>${stat(row).support}</td>
+        <td>${stat(row).oppose}</td>
         <td>${stat(row).comments}</td>`
         : "";
       return `<tr>
@@ -1559,9 +1560,9 @@ export function renderFlaggedIssues({ session, rows, counts = null, sort = "", e
       </tr>`;
     }).join("")
     : `<tr><td colspan="${cols}">No flagged issues yet.</td></tr>`;
-  const extraHead = board ? `<th>Board</th><th>Agreed</th><th>Comments</th>` : "";
+  const extraHead = board ? `<th>Board</th><th>Support</th><th>Oppose</th><th>Comments</th>` : "";
   const sortLine = board
-    ? `<p class="meta">Sort: ${sort === "votes" ? `<a class="text-link" href="/admin/issues">Newest first</a> · <strong>Most agreement</strong>` : `<strong>Newest first</strong> · <a class="text-link" href="/admin/issues?sort=votes">Most agreement</a>`}</p>`
+    ? `<p class="meta">Sort: ${sort === "votes" ? `<a class="text-link" href="/admin/issues">Newest first</a> · <strong>Most support</strong>` : `<strong>Newest first</strong> · <a class="text-link" href="/admin/issues?sort=votes">Most support</a>`}</p>`
     : "";
   return shell({
     env,
@@ -1569,7 +1570,7 @@ export function renderFlaggedIssues({ session, rows, counts = null, sort = "", e
     session,
     admin: true,
     body: `<p class="eyebrow">Admin</p><h1>Flagged issues</h1>
-      <p class="lede">Issues members sent from their network hub.${board ? " Agreement counts and comments are admin only." : ""}</p>
+      <p class="lede">Issues members sent from their network hub.${board ? " Support and oppose counts and comments are admin only." : ""}</p>
       ${sortLine}
       <table class="hub-table"><thead><tr><th>Network</th><th>Member</th><th>Title</th><th>Date</th><th>Status</th>${extraHead}</tr></thead><tbody>${bodyRows}</tbody></table>`,
   });
@@ -1657,7 +1658,9 @@ const BOARD_CSS = `
   .board-actions form { margin: 0; }
   main.board-page .button, main.board-page summary.button { font-size: 19px; font-weight: 700; letter-spacing: 0; text-transform: none; min-height: 60px; padding: 16px 26px; border-radius: 12px; cursor: pointer; line-height: 1.2; }
   main.board-page .button.voted { background: #1d5a2c; border-color: #1d5a2c; color: #fff; }
+  main.board-page .button.voted.opposed { background: #8a1f11; border-color: #8a1f11; color: #fff; }
   main.board-page .board-voted-note { font-size: 19px; color: #1d5a2c; font-weight: 700; }
+  main.board-page .board-voted-note.oppose { color: #8a1f11; }
   .board-comment { margin-top: 18px; }
   .board-comment summary { list-style: none; display: inline-block; }
   .board-comment summary::-webkit-details-marker { display: none; }
@@ -1677,16 +1680,29 @@ const BOARD_STATUS_CLASS = { looking: "looking", action: "progress", closed: "cl
 export function boardTeaser(network) {
   return `<section class="board-teaser" aria-labelledby="board-teaser-title">
     <h2 id="board-teaser-title">${escapeHtml(BOARD_TITLE)}</h2>
-    <p>See the county issues members raised that we are working on. Each one shows our position. Tap "I agree with our position" when you agree, or send the admin a private comment.</p>
+    <p>See the county issues members raised that we are working on. Each one states the proposal and shows our position. Tap "I support this proposal" or "I oppose this proposal" to vote on the proposal itself, or send the admin a private comment.</p>
     <a class="button" href="/hub/${escapeHtml(network)}/issues">See the issues</a>
   </section>`;
+}
+
+function boardVoteButton(network, session, issue, stance, label) {
+  const on = issue.stance === stance;
+  const votedClass = on ? (stance === "oppose" ? " voted opposed" : " voted") : "";
+  return `<form method="post" action="/hub/${escapeHtml(network)}/issues/${escapeHtml(issue.id)}/vote">
+        <input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}">
+        <input type="hidden" name="stance" value="${escapeHtml(stance)}">
+        <button class="button${votedClass}" type="submit" aria-pressed="${on ? "true" : "false"}">${escapeHtml(label)}</button>
+      </form>`;
 }
 
 function boardItem(network, session, issue, commentOpen, commentDraft, commentError) {
   const statusClass = BOARD_STATUS_CLASS[issue.status] || "looking";
   const position = issue.position || "reviewing";
-  const voteLabel = issue.voted ? "You agree with our position. Tap to undo." : "I agree with our position";
-  const voteNote = issue.voted ? `<span class="board-voted-note">Thanks, you agree with our position.</span>` : "";
+  const voteNote = issue.stance === "support"
+    ? `<span class="board-voted-note">Thanks, you support this proposal.</span>`
+    : issue.stance === "oppose"
+      ? `<span class="board-voted-note oppose">Thanks, you oppose this proposal.</span>`
+      : "";
   const open = commentOpen ? " open" : "";
   const error = commentError ? `<p class="notice" role="alert">${escapeHtml(commentError)}</p>` : "";
   return `<li class="board-item" id="issue-${escapeHtml(issue.id)}">
@@ -1696,10 +1712,8 @@ function boardItem(network, session, issue, commentOpen, commentDraft, commentEr
     ${issue.line ? `<p class="board-line">${escapeHtml(issue.line)}</p>` : ""}
     ${issue.summary ? `<p class="issue-body">${escapeHtml(issue.summary)}</p>` : ""}
     <div class="board-actions">
-      <form method="post" action="/hub/${escapeHtml(network)}/issues/${escapeHtml(issue.id)}/vote">
-        <input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}">
-        <button class="button${issue.voted ? " voted" : ""}" type="submit" aria-pressed="${issue.voted ? "true" : "false"}">${escapeHtml(voteLabel)}</button>
-      </form>
+      ${boardVoteButton(network, session, issue, "support", "I support this proposal")}
+      ${boardVoteButton(network, session, issue, "oppose", "I oppose this proposal")}
       ${voteNote}
     </div>
     <details class="board-comment"${open}>
@@ -1733,7 +1747,7 @@ export function renderIssueBoard({ session, admin, network, also = [], issues = 
     body: `<style>${BOARD_CSS}</style>
       <p class="eyebrow">${escapeHtml(name)}</p>
       <h1>${escapeHtml(BOARD_TITLE)}</h1>
-      <p class="lede">These are county issues members flagged that we are looking into. Each issue shows our position: we support it, we oppose it, or we are still reviewing it. Tap "I agree with our position" when you agree. You can also send the admin a private comment. Names are never shown here.</p>
+      <p class="lede">These are county issues members flagged that we are looking into. Each card states the proposal. Tap "I support this proposal" or "I oppose this proposal" to say where you stand on the proposal itself. Our position shows where the network stands. You can also send the admin a private comment. Names and counts are never shown here.</p>
       ${notice(message)}
       ${list}
       <p style="margin-top:32px"><a class="button secondary" href="/hub/${escapeHtml(network)}/flag">${escapeHtml(ACTION_COPY.flagTitle)}</a> <a class="text-link" href="/hub/${escapeHtml(network)}" style="margin-left:14px">Back to the hub</a></p>`,
@@ -1749,9 +1763,9 @@ export function renderBoardAdminPanel({ session, issue, board }) {
   const stateLine = visible
     ? `<span class="pill">On the board</span>`
     : issue.accepted_at ? `<span class="pill">Hidden from the board</span>` : `<span class="pill">Private, not on the board</span>`;
-  const voters = board.voters.length
-    ? `<ul>${board.voters.map((row) => `<li>${escapeHtml(row.display_name || "")} · ${escapeHtml(row.email || "")} <span class="meta">${escapeHtml(formatWhen(row.created_at))} CT</span></li>`).join("")}</ul>`
-    : `<p>No one has agreed yet.</p>`;
+  const voterList = (rows, empty) => rows.length
+    ? `<ul>${rows.map((row) => `<li>${escapeHtml(row.display_name || "")} · ${escapeHtml(row.email || "")} <span class="meta">${escapeHtml(formatWhen(row.created_at))} CT</span></li>`).join("")}</ul>`
+    : `<p>${empty}</p>`;
   const comments = board.comments.length
     ? `<ul class="admin-comments">${board.comments.map((row) => `<li><p class="meta">${escapeHtml(row.display_name || "")} · ${escapeHtml(row.email || "")} · ${escapeHtml(formatWhen(row.created_at))} CT</p><p class="issue-body">${escapeHtml(row.body || "")}</p></li>`).join("")}</ul>`
     : `<p>No private comments yet.</p>`;
@@ -1762,14 +1776,14 @@ export function renderBoardAdminPanel({ session, issue, board }) {
        <button class="button secondary" type="submit" name="action" value="save">Save without showing</button>`;
   return `<section class="admin-board" id="board">
       <h2>Members' board</h2>
-      <p class="app-pills">${stateLine}<span class="pill">Agreed: ${board.votes}</span><span class="pill">Private comments: ${board.comments.length}</span></p>
-      <p class="meta">Members see the board title, the one-line summary, the description, our position, and the status. They never see names or the agreement count.</p>
+      <p class="app-pills">${stateLine}<span class="pill">Support: ${board.support}</span><span class="pill">Oppose: ${board.oppose}</span><span class="pill">Private comments: ${board.comments.length}</span></p>
+      <p class="meta">Members see the board title, the one-line summary, the description, our position, and the status. They vote on the proposal itself. They never see names or counts.</p>
       <form class="stack" method="post" action="/admin/issues/${escapeHtml(issue.id)}/board">
         <input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}">
         <label>Board title<input name="board_title" maxlength="${BOARD_TITLE_LIMIT}" value="${escapeHtml(issue.board_title || "")}" placeholder="${escapeHtml(issue.title || "")}"></label>
-        <p class="meta">Leave blank to use the member's title.</p>
+        <p class="meta">Write the title as the proposal itself, so members know what they are supporting or opposing. Leave blank to use the member's title.</p>
         <label>Short summary for members<input name="board_line" maxlength="${BOARD_LINE_LIMIT}" value="${escapeHtml(issue.board_line || "")}" placeholder="${escapeHtml(BOARD_LINE_PLACEHOLDER)}"></label>
-        <p class="meta">One line, shown under the title. Required before the issue can go on the board.</p>
+        <p class="meta">One line, shown under the title, that states the proposal plainly. Required before the issue can go on the board.</p>
         <label>Description for members<textarea name="board_summary" maxlength="${BOARD_SUMMARY_LIMIT}">${escapeHtml(descriptionValue)}</textarea></label>
         <p class="meta">This starts as the member's original description. Edit it before you show the issue on the board.</p>
         <fieldset style="border:0;padding:0;margin:0 0 16px">
@@ -1780,8 +1794,10 @@ export function renderBoardAdminPanel({ session, issue, board }) {
         <label>Board status<select name="status">${options}</select></label>
         <div class="board-admin-buttons" style="display:flex;gap:12px;flex-wrap:wrap">${primary}</div>
       </form>
-      <h3>Members who agree with our position (admin only)</h3>
-      ${voters}
+      <h3>Members who support this proposal (admin only)</h3>
+      ${voterList(board.supportVoters, "No one has supported this yet.")}
+      <h3>Members who oppose this proposal (admin only)</h3>
+      ${voterList(board.opposeVoters, "No one has opposed this yet.")}
       <h3>Private comments (admin only)</h3>
       ${comments}
     </section>`;

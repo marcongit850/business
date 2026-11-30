@@ -1,8 +1,10 @@
 // Members' issue board. Flagged issues stay private until an admin
 // accepts one. Accepted issues show on the board for their network with a
 // short title, a one-line summary, a description, the network's position,
-// and a status. Members can agree with the network's position once (and
-// take it back) and send a private comment to the admins.
+// and a status. Members vote on the proposal itself, by supporting or
+// opposing it (they can switch or clear their stance), and can send a
+// private comment to the admins. "Our position" shows where the network
+// stands.
 //
 // Privacy rules:
 // - Member queries never select member ids, names, emails, or counts.
@@ -17,7 +19,7 @@ export const BOARD_TITLE = "Issues we're looking into";
 export const BOARD_TITLE_LIMIT = 120;
 export const BOARD_LINE_LIMIT = 140;
 export const BOARD_SUMMARY_LIMIT = 600;
-export const BOARD_LINE_PLACEHOLDER = "One line on what this issue is about";
+export const BOARD_LINE_PLACEHOLDER = "One line that states the proposal plainly";
 export const COMMENT_LIMIT = 2000;
 export const COMMENT_EMAIL_LIMIT = 10;
 export const COMMENT_IP_LIMIT = 30;
@@ -71,6 +73,12 @@ export function validateComment(body) {
 }
 
 // Member view. Only public board fields plus whether this member voted.
+export function voteStance(value) {
+  const stance = String(value ?? "").trim();
+  if (stance === "support" || stance === "oppose") return stance;
+  return "";
+}
+
 export async function listBoardIssues(db, network, memberId) {
   const result = await db.prepare(
     `SELECT i.id,
@@ -80,7 +88,7 @@ export async function listBoardIssues(db, network, memberId) {
         i.board_position AS position,
         i.status,
         i.accepted_at,
-        EXISTS (SELECT 1 FROM issue_votes v WHERE v.issue_id = i.id AND v.member_id = ?) AS voted
+        (SELECT v.stance FROM issue_votes v WHERE v.issue_id = i.id AND v.member_id = ?) AS stance
      FROM flagged_issues i
      WHERE i.network = ? AND i.board_visible = 1 AND i.status != 'new'
      ORDER BY CASE i.status WHEN 'closed' THEN 1 ELSE 0 END, i.accepted_at DESC, i.created_at DESC`,
@@ -92,7 +100,7 @@ export async function listBoardIssues(db, network, memberId) {
     summary: row.summary || "",
     position: row.position || "reviewing",
     status: row.status,
-    voted: Number(row.voted) === 1,
+    stance: voteStance(row.stance),
   }));
 }
 
@@ -102,17 +110,23 @@ async function boardIssue(db, network, issueId) {
   ).bind(issueId, network).first();
 }
 
-export async function toggleVote(db, { issueId, network, memberId, now }) {
+export async function toggleVote(db, { issueId, network, memberId, now, stance }) {
   if (!(await boardIssue(db, network, issueId))) return { ok: false, status: 404, error: "That issue is not available." };
-  const existing = await db.prepare("SELECT 1 AS found FROM issue_votes WHERE issue_id = ? AND member_id = ?").bind(issueId, memberId).first();
+  const next = voteStance(stance);
+  if (!next) return { ok: false, status: 400, error: "Choose whether you support or oppose this proposal." };
+  const existing = await db.prepare("SELECT stance FROM issue_votes WHERE issue_id = ? AND member_id = ?").bind(issueId, memberId).first();
   if (existing) {
-    await db.prepare("DELETE FROM issue_votes WHERE issue_id = ? AND member_id = ?").bind(issueId, memberId).run();
-    return { ok: true, voted: false };
+    if (voteStance(existing.stance) === next) {
+      await db.prepare("DELETE FROM issue_votes WHERE issue_id = ? AND member_id = ?").bind(issueId, memberId).run();
+      return { ok: true, stance: "" };
+    }
+    await db.prepare("UPDATE issue_votes SET stance = ? WHERE issue_id = ? AND member_id = ?").bind(next, issueId, memberId).run();
+    return { ok: true, stance: next };
   }
   await db.prepare(
-    "INSERT INTO issue_votes (issue_id, member_id, created_at) VALUES (?, ?, ?) ON CONFLICT(issue_id, member_id) DO NOTHING",
-  ).bind(issueId, memberId, now).run();
-  return { ok: true, voted: true };
+    "INSERT INTO issue_votes (issue_id, member_id, stance, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(issue_id, member_id) DO UPDATE SET stance = excluded.stance",
+  ).bind(issueId, memberId, next, now).run();
+  return { ok: true, stance: next };
 }
 
 export async function addComment(db, { issueId, network, memberId, body, now, id }) {
@@ -132,7 +146,7 @@ export async function issueBoardAdmin(db, issueId) {
     "SELECT board_visible, board_title, board_line, board_summary, board_position, accepted_at FROM flagged_issues WHERE id = ?",
   ).bind(issueId).first();
   const voters = await db.prepare(
-    `SELECT v.created_at, m.email, COALESCE(NULLIF(p.name, ''), NULLIF(m.name, ''), m.email) AS display_name
+    `SELECT v.created_at, v.stance, m.email, COALESCE(NULLIF(p.name, ''), NULLIF(m.name, ''), m.email) AS display_name
      FROM issue_votes v
      JOIN members m ON m.id = v.member_id
      LEFT JOIN member_profiles p ON p.member_id = m.id
@@ -147,11 +161,15 @@ export async function issueBoardAdmin(db, issueId) {
      WHERE c.issue_id = ?
      ORDER BY c.created_at DESC`,
   ).bind(issueId).all();
-  const voterRows = voters.results || [];
+  const voterRows = (voters.results || []).map((row) => ({ ...row, stance: voteStance(row.stance) || "support" }));
+  const supportVoters = voterRows.filter((row) => row.stance === "support");
+  const opposeVoters = voterRows.filter((row) => row.stance === "oppose");
   return {
     fields: fields || { board_visible: 0, board_title: "", board_line: "", board_summary: "", board_position: "reviewing", accepted_at: null },
-    votes: voterRows.length,
-    voters: voterRows,
+    support: supportVoters.length,
+    oppose: opposeVoters.length,
+    supportVoters,
+    opposeVoters,
     comments: comments.results || [],
   };
 }
@@ -187,13 +205,15 @@ export async function updateBoard(db, issueId, action, input, now) {
 export async function boardCounts(db) {
   const result = await db.prepare(
     `SELECT i.id, i.board_visible, i.accepted_at,
-        (SELECT COUNT(*) FROM issue_votes v WHERE v.issue_id = i.id) AS votes,
+        (SELECT COUNT(*) FROM issue_votes v WHERE v.issue_id = i.id AND v.stance = 'support') AS support,
+        (SELECT COUNT(*) FROM issue_votes v WHERE v.issue_id = i.id AND v.stance = 'oppose') AS oppose,
         (SELECT COUNT(*) FROM issue_comments c WHERE c.issue_id = i.id) AS comments
      FROM flagged_issues i`,
   ).bind().all();
   const map = new Map();
   for (const row of result.results || []) map.set(row.id, {
-    votes: Number(row.votes) || 0,
+    support: Number(row.support) || 0,
+    oppose: Number(row.oppose) || 0,
     comments: Number(row.comments) || 0,
     board_visible: Number(row.board_visible) === 1 ? 1 : 0,
     accepted_at: row.accepted_at || "",

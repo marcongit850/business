@@ -2066,8 +2066,9 @@ async function boardRoute(request, env, db, session, admin, url, page, network, 
   }
   const notices = {
     commented: "Thanks. Your private comment was sent to the admin.",
-    voted: "Thanks. Your support is counted.",
-    unvoted: "Your support was removed.",
+    supported: "Thanks. You support this proposal.",
+    opposed: "Thanks. You oppose this proposal.",
+    cleared: "Your stance was cleared.",
   };
   const message = notices[url.searchParams.get("done") || ""] || "";
   return page(renderIssueBoard({ env, session, admin, network, also, issues, message, ...extra }), extra.status || 200);
@@ -2082,9 +2083,13 @@ async function boardActionRoute(request, env, db, session, admin, url, page, red
   const now = nowIso();
   try {
     if (action === "vote") {
-      const result = await toggleVote(db, { issueId, network, memberId: member.id, now });
+      const result = await toggleVote(db, { issueId, network, memberId: member.id, now, stance: form.get("stance") });
+      if (!result.ok && result.status === 400) {
+        return page(renderMessage({ env, title: "Issues we're looking into", message: result.error, session, admin, network, also }), 400);
+      }
       if (!result.ok) return page(renderMessage({ env, title: "Not found", message: result.error, session, admin, network, also }), result.status || 404);
-      return redirect(`/hub/${network}/issues?done=${result.voted ? "voted" : "unvoted"}#issue-${issueId}`);
+      const done = result.stance === "support" ? "supported" : result.stance === "oppose" ? "opposed" : "cleared";
+      return redirect(`/hub/${network}/issues?done=${done}#issue-${issueId}`);
     }
     const body = String(form.get("body") || "");
     const emailHit = await rateLimited(db, `comment-email:${session.email}`, COMMENT_EMAIL_LIMIT);
