@@ -5,6 +5,7 @@ import { emailHref, facebookHref, inviteShare, linkedinHref, smsHref, xHref } fr
 import { actionEarnText, emptyPoints, POINT_VALUES, POINTS_EARN, pointsBreakdown } from "./points.js";
 import { IDEA_BODY_LIMIT, ideaStatusLabel } from "./ideas.js";
 import { ISSUE_STATUSES, issueStatusLabel } from "./issues.js";
+import { BOARD_STATUSES, BOARD_SUMMARY_LIMIT, BOARD_TITLE, BOARD_TITLE_LIMIT, COMMENT_LIMIT } from "./issue-board.js";
 import { NETWORK_IDS, networkById, networkList } from "./networks.js";
 import { PWA_SHORT_NAMES, pwaAppleTouchPath, pwaManifestPath } from "./pwa.js";
 import { escapeHtml, externalUrl, formatLoginWhen, formatWhen, isEmail, networkLabel, phoneDisplay, phoneHref, renderMarkdown, safeUrl } from "./text.js";
@@ -587,7 +588,7 @@ function latestSection(network, posts) {
   </section>`;
 }
 
-function issueSidebar(network, issues) {
+function issueSidebar(network, issues, board = false) {
   const rows = (issues || []).length
     ? `<ul class="issue-list">${issues.map((issue) => `<li><span class="my-issue-title">${escapeHtml(issue.title)}</span><span class="meta">${escapeHtml(formatWhen(issue.created_at))} · ${escapeHtml(issueStatusLabel(issue.status))}</span></li>`).join("")}</ul>`
     : `<p class="empty-state">None yet</p>`;
@@ -595,6 +596,7 @@ function issueSidebar(network, issues) {
     <h2>Your flagged issues</h2>
     ${rows}
     <a class="text-link" href="/hub/${escapeHtml(network)}/flag">${escapeHtml(ACTION_COPY.flagLink)}</a>
+    ${board ? `<p><a class="text-link" href="/hub/${escapeHtml(network)}/issues">${escapeHtml(BOARD_TITLE)}</a></p>` : ""}
   </section>`;
 }
 
@@ -666,7 +668,7 @@ export function renderWelcome({ session, admin, network, also = [] }) {
   });
 }
 
-export function renderNetworkHub({ session, admin, network, top = [], resources = [], stories = [], posts, also = [], issues = [], flagged = false, idea = false, ideaMessage = "", ideaDraft = "", profile = {}, referralCode = "", points = null }) {
+export function renderNetworkHub({ session, admin, network, top = [], resources = [], stories = [], posts, also = [], issues = [], flagged = false, idea = false, ideaMessage = "", ideaDraft = "", profile = {}, referralCode = "", points = null, board = false }) {
   const brand = networkById(network);
   const name = brand?.name || networkLabel(network);
   const source = Array.isArray(posts) ? posts : [...top, ...resources, ...stories];
@@ -710,11 +712,12 @@ export function renderNetworkHub({ session, admin, network, top = [], resources 
         <div class="container hub-layout">
           <div class="hub-col">
             ${flagged ? notice(FLAG_THANKS) : ""}
+            ${board ? `<style>${BOARD_CSS}</style>${boardTeaser(network)}` : ""}
             ${priorities}
             ${latest}
           </div>
           <aside class="side-stack">
-            ${issueSidebar(network, issues)}
+            ${issueSidebar(network, issues, board)}
             ${profileSidebar(network, profile)}
           </aside>
         </div>
@@ -1449,12 +1452,12 @@ export function renderFlagForm({ session, admin, network, also = [], draft = {},
   const name = brand?.name || networkLabel(network);
   const checked = draft.contact_ok ? " checked" : "";
   return shell({
-    title: `Flag an Issue · ${name}`,
+    title: `${ACTION_COPY.flagTitle} · ${name}`,
     session,
     admin,
     network,
     also,
-    body: `<p class="eyebrow">${escapeHtml(name)}</p><h1>Flag an Issue</h1>
+    body: `<p class="eyebrow">${escapeHtml(name)}</p><h1>${escapeHtml(ACTION_COPY.flagTitle)}</h1>
       <p class="lede">${escapeHtml(FLAG_PROMPT)}</p>
       ${notice(message)}
       <form class="stack" method="post" action="/hub/${escapeHtml(network)}/flag" enctype="multipart/form-data">
@@ -1501,27 +1504,46 @@ export function renderMemberIdeas({ session, rows, message = "" }) {
   });
 }
 
-export function renderFlaggedIssues({ session, rows }) {
-  const bodyRows = rows.length
-    ? rows.map((row) => `<tr>
+export function renderFlaggedIssues({ session, rows, counts = null, sort = "" }) {
+  const board = counts instanceof Map;
+  const stat = (row) => (board ? counts.get(row.id) || { votes: 0, comments: 0, board_visible: 0 } : null);
+  const sorted = board && sort === "votes"
+    ? [...rows].sort((a, b) => (stat(b).votes - stat(a).votes) || String(b.created_at).localeCompare(String(a.created_at)))
+    : rows;
+  const cols = board ? 8 : 5;
+  const bodyRows = sorted.length
+    ? sorted.map((row) => {
+      const extra = board
+        ? `<td><span class="pill">${stat(row).board_visible ? "On the board" : stat(row).accepted_at ? "Hidden" : "Private"}</span></td>
+        <td>${stat(row).votes}</td>
+        <td>${stat(row).comments}</td>`
+        : "";
+      return `<tr>
         <td><span class="pill">${escapeHtml(networkLabel(row.network))}</span></td>
         <td>${escapeHtml(row.display_name || "")}<div class="meta">${escapeHtml(row.email || "")}</div></td>
         <td><a class="text-link" href="/admin/issues/${escapeHtml(row.id)}">${escapeHtml(row.title)}</a></td>
         <td>${escapeHtml(formatWhen(row.created_at))}</td>
         <td><span class="pill">${escapeHtml(issueStatusLabel(row.status))}</span></td>
-      </tr>`).join("")
-    : `<tr><td colspan="5">No flagged issues yet.</td></tr>`;
+        ${extra}
+      </tr>`;
+    }).join("")
+    : `<tr><td colspan="${cols}">No flagged issues yet.</td></tr>`;
+  const extraHead = board ? `<th>Board</th><th>Support</th><th>Comments</th>` : "";
+  const sortLine = board
+    ? `<p class="meta">Sort: ${sort === "votes" ? `<a class="text-link" href="/admin/issues">Newest first</a> · <strong>Most support</strong>` : `<strong>Newest first</strong> · <a class="text-link" href="/admin/issues?sort=votes">Most support</a>`}</p>`
+    : "";
   return shell({
     title: "Flagged issues · Walton County Business Leaders",
     session,
     admin: true,
     body: `<p class="eyebrow">Admin</p><h1>Flagged issues</h1>
-      <p class="lede">Issues members sent from their network hub.</p>
-      <table class="hub-table"><thead><tr><th>Network</th><th>Member</th><th>Title</th><th>Date</th><th>Status</th></tr></thead><tbody>${bodyRows}</tbody></table>`,
+      <p class="lede">Issues members sent from their network hub.${board ? " Support counts and comments are admin only." : ""}</p>
+      ${sortLine}
+      <table class="hub-table"><thead><tr><th>Network</th><th>Member</th><th>Title</th><th>Date</th><th>Status</th>${extraHead}</tr></thead><tbody>${bodyRows}</tbody></table>`,
   });
 }
 
-export function renderFlaggedIssue({ session, issue, files = [], message = "" }) {
+export function renderFlaggedIssue({ session, issue, files = [], message = "", board = null }) {
   const options = ISSUE_STATUSES.map((item) => `<option value="${item.id}"${item.id === issue.status ? " selected" : ""}>${item.label}</option>`).join("");
   const fileList = files.length
     ? `<ul>${files.map((file) => `<li><a class="text-link" href="/admin/issues/${escapeHtml(issue.id)}/files/${escapeHtml(file.id)}">${escapeHtml(file.filename)}</a></li>`).join("")}</ul>`
@@ -1555,7 +1577,8 @@ export function renderFlaggedIssue({ session, issue, files = [], message = "" })
         ${issueField("OK to contact me about this", issue.contact_ok ? "Yes" : "No")}
       </dl>
       <h2>Files</h2>
-      ${fileList}`,
+      ${fileList}
+      ${board ? renderBoardAdminPanel({ session, issue, board }) : ""}`,
   });
 }
 
@@ -1576,4 +1599,134 @@ export function renderUnavailable(message) {
     header: "plain",
     body: `<p class="eyebrow">Members</p><h1>Not ready yet</h1><p>${escapeHtml(message)}</p>`,
   });
+}
+
+const BOARD_CSS = `
+  main.board-page { font-size: 20px; line-height: 1.6; }
+  main.board-page h1 { font-size: clamp(38px, 6vw, 54px); }
+  main.board-page .lede { font-size: 21px; max-width: 46rem; line-height: 1.55; }
+  main.board-page .notice { font-size: 19px; }
+  .board-list { list-style: none; margin: 28px 0 0; padding: 0; display: grid; gap: 24px; }
+  .board-item { background: #fff; border: 2px solid rgba(0, 24, 64, 0.14); border-left: 8px solid var(--accent, #001840); border-radius: 14px; padding: 26px 28px; }
+  main.board-page .board-item h2 { font-size: 30px; margin: 12px 0 10px; line-height: 1.2; }
+  main.board-page .board-item p { font-size: 20px; margin: 0 0 16px; line-height: 1.55; }
+  main.board-page .board-status { display: inline-block; font-size: 17px; font-weight: 700; letter-spacing: 0.01em; padding: 6px 16px; border-radius: 999px; background: #eef2f8; color: #001840; }
+  main.board-page .board-status.closed { background: #e7f4ea; color: #1d5a2c; }
+  .board-actions { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; margin-top: 8px; }
+  .board-actions form { margin: 0; }
+  main.board-page .button, main.board-page summary.button { font-size: 19px; font-weight: 700; letter-spacing: 0; text-transform: none; min-height: 60px; padding: 16px 26px; border-radius: 12px; cursor: pointer; line-height: 1.2; }
+  main.board-page .button.voted { background: #1d5a2c; border-color: #1d5a2c; color: #fff; }
+  main.board-page .board-voted-note { font-size: 19px; color: #1d5a2c; font-weight: 700; }
+  .board-comment { margin-top: 18px; }
+  .board-comment summary { list-style: none; display: inline-block; }
+  .board-comment summary::-webkit-details-marker { display: none; }
+  main.board-page .board-comment textarea { width: 100%; min-height: 150px; font-size: 20px; padding: 14px; border-radius: 10px; border: 2px solid rgba(0, 24, 64, 0.3); margin: 10px 0; font-family: inherit; }
+  main.board-page .board-comment label { font-size: 20px; font-weight: 700; display: block; margin-top: 16px; }
+  main.board-page .board-private { font-size: 18px; color: #4a5563; }
+  main.board-page .board-empty { font-size: 20px; padding: 24px; background: #fff; border-radius: 14px; }
+  main.board-page .text-link { font-size: 19px; }
+  .board-teaser { margin: 0 0 28px; padding: 26px 28px; background: #fff; border-radius: 14px; border: 2px solid rgba(0, 24, 64, 0.12); }
+  .board-teaser h2 { margin-top: 0; font-size: 30px; }
+  .board-teaser p { font-size: 20px; line-height: 1.55; }
+  .board-teaser .button { font-size: 19px; font-weight: 700; text-transform: none; letter-spacing: 0; min-height: 60px; padding: 16px 26px; }
+`;
+
+const BOARD_STATUS_CLASS = { looking: "looking", action: "progress", closed: "closed" };
+
+export function boardTeaser(network) {
+  return `<section class="board-teaser" aria-labelledby="board-teaser-title">
+    <h2 id="board-teaser-title">${escapeHtml(BOARD_TITLE)}</h2>
+    <p>See the county issues members raised that we are working on. Tap "I support this" on the ones that matter to you, or send the admin a private comment.</p>
+    <a class="button" href="/hub/${escapeHtml(network)}/issues">See the issues</a>
+  </section>`;
+}
+
+function boardItem(network, session, issue, commentOpen, commentDraft, commentError) {
+  const statusClass = BOARD_STATUS_CLASS[issue.status] || "looking";
+  const voteLabel = issue.voted ? "You support this. Tap to undo." : "I support this";
+  const voteNote = issue.voted ? `<span class="board-voted-note">Thanks, your support is counted.</span>` : "";
+  const open = commentOpen ? " open" : "";
+  const error = commentError ? `<p class="notice" role="alert">${escapeHtml(commentError)}</p>` : "";
+  return `<li class="board-item" id="issue-${escapeHtml(issue.id)}">
+    <span class="board-status ${statusClass}">${escapeHtml(issueStatusLabel(issue.status))}</span>
+    <h2>${escapeHtml(issue.title)}</h2>
+    ${issue.summary ? `<p class="issue-body">${escapeHtml(issue.summary)}</p>` : ""}
+    <div class="board-actions">
+      <form method="post" action="/hub/${escapeHtml(network)}/issues/${escapeHtml(issue.id)}/vote">
+        <input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}">
+        <button class="button${issue.voted ? " voted" : ""}" type="submit" aria-pressed="${issue.voted ? "true" : "false"}">${escapeHtml(voteLabel)}</button>
+      </form>
+      ${voteNote}
+    </div>
+    <details class="board-comment"${open}>
+      <summary class="button secondary">Send a private comment to admin</summary>
+      <form method="post" action="/hub/${escapeHtml(network)}/issues/${escapeHtml(issue.id)}/comment">
+        <input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}">
+        ${error}
+        <label for="comment-${escapeHtml(issue.id)}">Your comment</label>
+        <textarea id="comment-${escapeHtml(issue.id)}" name="body" maxlength="${COMMENT_LIMIT}" required>${escapeHtml(commentDraft || "")}</textarea>
+        <p class="board-private">Only the admin sees this. Other members never see your comment or your name.</p>
+        <button class="button" type="submit">Send comment</button>
+      </form>
+    </details>
+  </li>`;
+}
+
+export function renderIssueBoard({ session, admin, network, also = [], issues = [], message = "", commentFor = "", commentDraft = "", commentError = "" }) {
+  const brand = networkById(network);
+  const name = brand?.name || networkLabel(network);
+  const list = issues.length
+    ? `<ul class="board-list">${issues.map((issue) => boardItem(network, session, issue, issue.id === commentFor, issue.id === commentFor ? commentDraft : "", issue.id === commentFor ? commentError : "")).join("")}</ul>`
+    : `<p class="board-empty">Nothing is on the board yet. When the admin accepts a flagged county issue, it shows up here.</p>`;
+  return shell({
+    title: `${BOARD_TITLE} · ${name}`,
+    session,
+    admin,
+    network,
+    also,
+    mainClass: "board-page",
+    body: `<style>${BOARD_CSS}</style>
+      <p class="eyebrow">${escapeHtml(name)}</p>
+      <h1>${escapeHtml(BOARD_TITLE)}</h1>
+      <p class="lede">These are county issues members flagged that we are looking into. Tap "I support this" on any issue that matters to you. You can also send the admin a private comment. Names are never shown here.</p>
+      ${notice(message)}
+      ${list}
+      <p style="margin-top:32px"><a class="button secondary" href="/hub/${escapeHtml(network)}/flag">${escapeHtml(ACTION_COPY.flagTitle)}</a> <a class="text-link" href="/hub/${escapeHtml(network)}" style="margin-left:14px">Back to the hub</a></p>`,
+  });
+}
+
+export function renderBoardAdminPanel({ session, issue, board }) {
+  const visible = Number(issue.board_visible) === 1;
+  const options = BOARD_STATUSES.map((item) => `<option value="${item.id}"${item.id === issue.status ? " selected" : ""}>${item.label}</option>`).join("");
+  const stateLine = visible
+    ? `<span class="pill">On the board</span>`
+    : issue.accepted_at ? `<span class="pill">Hidden from the board</span>` : `<span class="pill">Private, not on the board</span>`;
+  const voters = board.voters.length
+    ? `<ul>${board.voters.map((row) => `<li>${escapeHtml(row.display_name || "")} · ${escapeHtml(row.email || "")} <span class="meta">${escapeHtml(formatWhen(row.created_at))} CT</span></li>`).join("")}</ul>`
+    : `<p>No support yet.</p>`;
+  const comments = board.comments.length
+    ? `<ul class="admin-comments">${board.comments.map((row) => `<li><p class="meta">${escapeHtml(row.display_name || "")} · ${escapeHtml(row.email || "")} · ${escapeHtml(formatWhen(row.created_at))} CT</p><p class="issue-body">${escapeHtml(row.body || "")}</p></li>`).join("")}</ul>`
+    : `<p>No private comments yet.</p>`;
+  const primary = visible
+    ? `<button class="button" type="submit" name="action" value="save">Save board changes</button>
+       <button class="button secondary" type="submit" name="action" value="hide">Hide from board</button>`
+    : `<button class="button" type="submit" name="action" value="show">Accept and show on board</button>
+       <button class="button secondary" type="submit" name="action" value="save">Save without showing</button>`;
+  return `<section class="admin-board" id="board">
+      <h2>Members' board</h2>
+      <p class="app-pills">${stateLine}<span class="pill">Support: ${board.votes}</span><span class="pill">Private comments: ${board.comments.length}</span></p>
+      <p class="meta">Members see only the board title, the description, and the status. They never see names or the support count.</p>
+      <form class="stack" method="post" action="/admin/issues/${escapeHtml(issue.id)}/board">
+        <input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}">
+        <label>Board title<input name="board_title" maxlength="${BOARD_TITLE_LIMIT}" value="${escapeHtml(issue.board_title || "")}" placeholder="${escapeHtml(issue.title || "")}"></label>
+        <p class="meta">Leave blank to use the member's title.</p>
+        <label>Brief description for members<textarea name="board_summary" maxlength="${BOARD_SUMMARY_LIMIT}">${escapeHtml(issue.board_summary || "")}</textarea></label>
+        <label>Board status<select name="status">${options}</select></label>
+        <div class="board-admin-buttons" style="display:flex;gap:12px;flex-wrap:wrap">${primary}</div>
+      </form>
+      <h3>Members who support this (admin only)</h3>
+      ${voters}
+      <h3>Private comments (admin only)</h3>
+      ${comments}
+    </section>`;
 }

@@ -8,6 +8,7 @@ import {
   renderFlagForm,
   renderFlaggedIssue,
   renderFlaggedIssues,
+  renderIssueBoard,
   renderMemberIdeas,
   renderMemberDelete,
   renderMemberDetail,
@@ -42,6 +43,20 @@ import {
   readIssueFile,
   updateIssueStatus,
 } from "./issues.js";
+import {
+  COMMENT_EMAIL_LIMIT,
+  COMMENT_IP_LIMIT,
+  addComment,
+  boardCounts,
+  boardEnabled,
+  boardNetworks,
+  deleteBoardRowsForIssue,
+  deleteBoardRowsForMember,
+  issueBoardAdmin,
+  listBoardIssues,
+  toggleVote,
+  updateBoard,
+} from "./issue-board.js";
 import { approvalSummary, loginNetworkFromUrl, networkById, networkId } from "./networks.js";
 import { CLAIMABLE_POINTS, emptyPoints, normalizeReferralCode, POINT_VALUES, pointsBreakdown, randomReferralCode, summarizePoints } from "./points.js";
 import { emptyProfile, fillProfileFromApplications, profileHasBlank } from "./profile-prefill.js";
@@ -583,11 +598,11 @@ async function adminRoutes(request, env, db, url, page, redirect) {
   if (path === "/admin/applications/bulk-approve") return bulkApproveApplications(request, env, db, session, page, redirect);
   const applicationMatch = path.match(/^\/admin\/applications\/([0-9a-f-]{36})(\/approve|\/deny|\/notes)?$/);
   if (applicationMatch) return applicationRoute(request, env, db, session, applicationMatch[1], applicationMatch[2] || "", page, redirect);
-  if (path === "/admin/issues" && (request.method === "GET" || request.method === "HEAD")) return listFlagPage(db, session, page);
+  if (path === "/admin/issues" && (request.method === "GET" || request.method === "HEAD")) return listFlagPage(env, db, session, url, page);
   if (path === "/admin/ideas" && (request.method === "GET" || request.method === "HEAD")) return listIdeasPage(db, session, url, page);
   const ideaAdminMatch = path.match(/^\/admin\/ideas\/([0-9a-f-]{36})\/read$/);
   if (ideaAdminMatch) return markIdeaRoute(request, db, session, ideaAdminMatch[1], page, redirect);
-  const issueMatch = path.match(/^\/admin\/issues\/([0-9a-f-]{36})(\/status|\/files\/([0-9a-f-]{36}))?$/);
+  const issueMatch = path.match(/^\/admin\/issues\/([0-9a-f-]{36})(\/status|\/board|\/files\/([0-9a-f-]{36}))?$/);
   if (issueMatch) return issueAdminRoute(request, env, db, session, issueMatch[1], issueMatch[2] || "", issueMatch[3] || "", url, page, redirect);
   if (path === "/admin/members" && (request.method === "GET" || request.method === "HEAD")) return listMembers(db, session, page, url);
   const memberMatch = path.match(/^\/admin\/members\/([0-9a-f-]{36})(\/notes|\/edit|\/delete)?$/);
@@ -652,10 +667,32 @@ async function markIdeaRoute(request, db, session, id, page, redirect) {
   return redirect("/admin/ideas?read=1");
 }
 
-async function listFlagPage(db, session, page) {
+async function boardCountsIfReady(env, db) {
+  if (!boardNetworks(env).length) return null;
+  try {
+    return await boardCounts(db);
+  } catch (error) {
+    if (missingTable(error) || missingColumn(error)) return null;
+    throw error;
+  }
+}
+
+async function boardAdminIfReady(env, db, issueId) {
+  if (!boardNetworks(env).length) return null;
+  try {
+    return await issueBoardAdmin(db, issueId);
+  } catch (error) {
+    if (missingTable(error) || missingColumn(error)) return null;
+    throw error;
+  }
+}
+
+async function listFlagPage(env, db, session, url, page) {
   try {
     const rows = await listFlaggedIssues(db);
-    return page(renderFlaggedIssues({ session, rows }));
+    const counts = await boardCountsIfReady(env, db);
+    const sort = url.searchParams.get("sort") === "votes" ? "votes" : "";
+    return page(renderFlaggedIssues({ session, rows, counts, sort }));
   } catch (error) {
     if (!missingTable(error)) throw error;
     return page(renderMessage({ title: "Flagged issues", message: "Flagged issues need the latest database migration before they can be listed.", session, admin: true }), 503);
@@ -674,6 +711,20 @@ async function issueAdminRoute(request, env, db, session, id, action, fileId, ur
     return page(renderMessage({ title: "Flagged issues", message: "Flagged issues need the latest database migration before they can be opened.", session, admin: true }), 503);
   }
   if (!loaded) return page(renderMessage({ title: "Not found", message: "That page is not available.", session, admin: true }), 404);
+  const board = await boardAdminIfReady(env, db, id);
+  if (board) loaded = { ...loaded, issue: { ...loaded.issue, ...board.fields }, board };
+  if (action === "/board" && request.method === "POST") {
+    if (!board) return page(renderMessage({ title: "Members' board", message: "The members' board is not turned on, or it needs the latest database migration.", session, admin: true }), 503);
+    const form = await request.formData();
+    if (!(await csrfOk(session, form))) return page(renderMessage({ title: "Form expired", message: "The form expired. Reload the page and try again.", session, admin: true }), 403);
+    const result = await updateBoard(db, id, String(form.get("action") || ""), {
+      board_title: form.get("board_title"),
+      board_summary: form.get("board_summary"),
+      status: form.get("status"),
+    }, nowIso());
+    if (!result.ok) return page(renderFlaggedIssue({ session, ...loaded, message: result.error }), 400);
+    return redirect(`/admin/issues/${id}?board=${result.visible ? "shown" : "saved"}#board`);
+  }
   if (action === "/status" && request.method === "POST") {
     const form = await request.formData();
     if (!(await csrfOk(session, form))) return page(renderMessage({ title: "Form expired", message: "The form expired. Reload the page and try again.", session, admin: true }), 403);
@@ -682,7 +733,8 @@ async function issueAdminRoute(request, env, db, session, id, action, fileId, ur
     return redirect(`/admin/issues/${id}?saved=1`);
   }
   if (request.method !== "GET" && request.method !== "HEAD") return page(renderMessage({ title: "Not found", message: "That page is not available.", session, admin: true }), 405);
-  const message = url.searchParams.get("saved") === "1" ? "Status saved." : "";
+  const boardNotice = { shown: "Saved. This issue is on the members' board.", saved: "Board changes saved." }[url.searchParams.get("board") || ""] || "";
+  const message = url.searchParams.get("saved") === "1" ? "Status saved." : boardNotice;
   return page(renderFlaggedIssue({ session, ...loaded, message }));
 }
 
@@ -1437,6 +1489,12 @@ async function issueFileKeys(db, memberId) {
   try {
     const issues = await db.prepare("SELECT id FROM flagged_issues WHERE member_id = ?").bind(memberId).all();
     const keys = [];
+    try {
+      await deleteBoardRowsForMember(db, memberId);
+      for (const issue of issues.results || []) await deleteBoardRowsForIssue(db, issue.id);
+    } catch (error) {
+      if (!missingTable(error)) throw error;
+    }
     for (const issue of issues.results || []) {
       const files = await db.prepare("SELECT storage_key FROM flagged_issue_files WHERE issue_id = ?").bind(issue.id).all();
       for (const file of files.results || []) {
@@ -1818,6 +1876,13 @@ async function memberRoutes(request, env, db, url, page, redirect) {
   }
   const mediaMatch = path.match(/^\/hub\/media\/([0-9a-f-]{36})$/);
   if (mediaMatch && (request.method === "GET" || request.method === "HEAD")) return serveMedia(request, env, db, session, admin, memberships, mediaMatch[1], page);
+  const boardAction = path.match(/^\/hub\/(business|builders|tourism)\/issues\/([0-9a-f-]{36})\/(vote|comment)$/);
+  if (boardAction) {
+    const boardNetwork = boardAction[1];
+    const boardAlso = memberships.filter((id) => id !== boardNetwork);
+    if (!memberships.includes(boardNetwork) || !boardEnabled(env, boardNetwork)) return page(renderMessage({ title: "Not found", message: "That page is not available.", session, admin }), 404);
+    return boardActionRoute(request, db, session, admin, url, page, redirect, boardNetwork, boardAlso, boardAction[2], boardAction[3]);
+  }
   const networkMatch = path.match(/^\/hub\/(business|builders|tourism)(?:\/([a-z0-9]+(?:-[a-z0-9]+)*))?$/);
   if (!networkMatch) return page(renderMessage({ title: "Not found", message: "That page is not available.", session, admin }), 404);
   const network = networkMatch[1];
@@ -1827,10 +1892,12 @@ async function memberRoutes(request, env, db, url, page, redirect) {
   if (slug === "profile") return profileRoute(request, db, session, admin, url, page, redirect, network, also);
   if (slug === "flag") return flagRoute(request, env, db, session, admin, url, page, redirect, network, also);
   if (slug === "idea") return ideaRoute(request, env, db, session, admin, page, redirect, network, also);
+  if (slug === "issues" && boardEnabled(env, network)) return boardRoute(request, db, session, admin, url, page, network, also);
   if (request.method !== "GET" && request.method !== "HEAD") return page(renderMessage({ title: "Not found", message: "That page is not available.", session, admin, network, also }), 405);
   if (slug === "welcome") return page(renderWelcome({ session, admin, network, also }));
   if (!slug) {
     return networkHome(db, session, admin, network, page, also, {
+      board: boardEnabled(env, network),
       flagged: url.searchParams.get("flagged") === "1",
       idea: url.searchParams.get("idea") === "1",
     });
@@ -1869,6 +1936,7 @@ async function networkHome(db, session, admin, network, page, also, options = {}
   const ideaMessage = options.ideaMessage || "";
   const ideaDraft = options.ideaDraft || "";
   const status = options.status || 200;
+  const board = options.board === true;
   const posts = await listHubPosts(db, network);
   const member = await db.prepare("SELECT id, name FROM members WHERE email = ?").bind(session.email).first();
   let issues = [];
@@ -1907,7 +1975,63 @@ async function networkHome(db, session, admin, network, page, also, options = {}
     profile,
     referralCode,
     points,
+    board,
   }), status);
+}
+
+async function boardMember(db, session) {
+  return db.prepare("SELECT id FROM members WHERE email = ?").bind(session.email).first();
+}
+
+async function boardRoute(request, db, session, admin, url, page, network, also, extra = {}) {
+  if (request.method !== "GET" && request.method !== "HEAD" && !extra.status) return page(renderMessage({ title: "Not found", message: "That page is not available.", session, admin, network, also }), 405);
+  const member = await boardMember(db, session);
+  if (!member) return page(renderMessage({ title: "Not found", message: "That page is not available.", session, admin, network, also }), 404);
+  let issues;
+  try {
+    issues = await listBoardIssues(db, network, member.id);
+  } catch (error) {
+    if (!missingTable(error) && !missingColumn(error)) throw error;
+    return page(renderMessage({ title: "Issues we're looking into", message: "The board needs the latest database migration before it can open.", session, admin, network, also }), 503);
+  }
+  const notices = {
+    commented: "Thanks. Your private comment was sent to the admin.",
+    voted: "Thanks. Your support is counted.",
+    unvoted: "Your support was removed.",
+  };
+  const message = notices[url.searchParams.get("done") || ""] || "";
+  return page(renderIssueBoard({ session, admin, network, also, issues, message, ...extra }), extra.status || 200);
+}
+
+async function boardActionRoute(request, db, session, admin, url, page, redirect, network, also, issueId, action) {
+  if (request.method !== "POST") return page(renderMessage({ title: "Not found", message: "That page is not available.", session, admin, network, also }), 405);
+  const form = await request.formData();
+  if (!(await csrfOk(session, form))) return page(renderMessage({ title: "Form expired", message: "The form expired. Reload the page and try again.", session, admin, network, also }), 403);
+  const member = await boardMember(db, session);
+  if (!member) return page(renderMessage({ title: "Not found", message: "That page is not available.", session, admin, network, also }), 404);
+  const now = nowIso();
+  try {
+    if (action === "vote") {
+      const result = await toggleVote(db, { issueId, network, memberId: member.id, now });
+      if (!result.ok) return page(renderMessage({ title: "Not found", message: result.error, session, admin, network, also }), result.status || 404);
+      return redirect(`/hub/${network}/issues?done=${result.voted ? "voted" : "unvoted"}#issue-${issueId}`);
+    }
+    const body = String(form.get("body") || "");
+    const emailHit = await rateLimited(db, `comment-email:${session.email}`, COMMENT_EMAIL_LIMIT);
+    const ipHit = await rateLimited(db, `comment-ip:${clientIp(request)}`, COMMENT_IP_LIMIT);
+    if (emailHit || ipHit) {
+      return boardRoute(request, db, session, admin, url, page, network, also, { status: 429, commentFor: issueId, commentDraft: body, commentError: "Please wait a bit and try again." });
+    }
+    const result = await addComment(db, { issueId, network, memberId: member.id, body, now });
+    if (!result.ok && result.status === 400) {
+      return boardRoute(request, db, session, admin, url, page, network, also, { status: 400, commentFor: issueId, commentDraft: body, commentError: result.error });
+    }
+    if (!result.ok) return page(renderMessage({ title: "Not found", message: result.error, session, admin, network, also }), result.status || 404);
+    return redirect(`/hub/${network}/issues?done=commented#issue-${issueId}`);
+  } catch (error) {
+    if (!missingTable(error) && !missingColumn(error)) throw error;
+    return page(renderMessage({ title: "Issues we're looking into", message: "The board needs the latest database migration first.", session, admin, network, also }), 503);
+  }
 }
 
 async function ideaRoute(request, env, db, session, admin, page, redirect, network, also) {

@@ -327,7 +327,7 @@ test("flag form and admin detail escape answers and keep the network brand", () 
   assert.match(detail, /href="\/admin\/issues\/11111111-1111-4111-8111-111111111111\/files\/22222222-2222-4222-8222-222222222222"/);
   assert.match(detail, /value="looking"/);
   assert.match(detail, /Looking into it/);
-  assert.match(detail, /Taking action/);
+  assert.match(detail, /In progress/);
   assert.match(detail, /name="csrf" value="csrf-token"/);
   const hub = renderNetworkHub({
     session: { email: "ada@example.com", csrf: "csrf" },
@@ -341,7 +341,7 @@ test("flag form and admin detail escape answers and keep the network brand", () 
   });
   assert.match(hub, /Your flagged issues/);
   assert.match(hub, /My fee issue/);
-  assert.match(hub, /Taking action/);
+  assert.match(hub, /In progress/);
   assert.match(hub, /Thanks, we&#39;ll look into it\./);
   assert.equal(/[—–]/.test(hub), false);
   assert.equal(/[—–]/.test(form), false);

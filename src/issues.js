@@ -11,8 +11,8 @@ export const FLAG_IP_LIMIT = 20;
 export const ISSUE_STATUSES = [
   { id: "new", label: "New" },
   { id: "looking", label: "Looking into it" },
-  { id: "action", label: "Taking action" },
-  { id: "closed", label: "Closed" },
+  { id: "action", label: "In progress" },
+  { id: "closed", label: "Resolved" },
 ];
 
 const DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";

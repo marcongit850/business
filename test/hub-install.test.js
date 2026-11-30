@@ -153,7 +153,7 @@ test("each hub home has the install card, invite share panel, and home screen ta
     const grid = html.slice(html.indexOf('class="action-grid"'), html.indexOf('class="member-main"'));
     assert.match(grid, /class="action-card primary"/);
     assert.match(grid, new RegExp(`href="/hub/${network}/flag"`));
-    assert.match(grid, />Flag an Issue</);
+    assert.match(grid, />Flag a County Issue</);
     assert.equal(grid.includes(NETWORKS[network].join), false);
     assert.match(grid, /data-open-dialog="invite-dialog"/);
     assert.match(grid, />Invite others</);
