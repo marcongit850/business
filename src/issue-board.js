@@ -1,15 +1,14 @@
 // Members' issue board. Flagged issues stay private until an admin
 // accepts one. Accepted issues show on the board for their network with a
 // short title, a one-line summary, a description, the network's position,
-// and a status. Members vote on the proposal itself, by supporting or
-// opposing it (they can switch or clear their stance), and can send a
-// private comment to the admins. "Our position" shows where the network
-// stands.
+// and a status. Members can send a private comment to the admins.
+// "Our position" shows where the network stands. Issue vote rows may
+// still exist in the database, but members no longer vote on the board.
 //
 // Privacy rules:
 // - Member queries never select member ids, names, emails, or counts.
-// - Vote counts, voters, comment authors, and the person who flagged the
-//   issue are returned only by the admin functions.
+// - Comment authors, vote rows, and the person who flagged the issue
+//   are returned only by the admin functions.
 
 import { ISSUE_STATUSES } from "./issues.js";
 import { NETWORK_IDS } from "./networks.js";
@@ -79,7 +78,7 @@ export function voteStance(value) {
   return "";
 }
 
-export async function listBoardIssues(db, network, memberId) {
+export async function listBoardIssues(db, network, _memberId) {
   const result = await db.prepare(
     `SELECT i.id,
         COALESCE(NULLIF(i.board_title, ''), i.title) AS title,
@@ -87,12 +86,11 @@ export async function listBoardIssues(db, network, memberId) {
         i.board_summary AS summary,
         i.board_position AS position,
         i.status,
-        i.accepted_at,
-        (SELECT v.stance FROM issue_votes v WHERE v.issue_id = i.id AND v.member_id = ?) AS stance
+        i.accepted_at
      FROM flagged_issues i
      WHERE i.network = ? AND i.board_visible = 1 AND i.status != 'new'
      ORDER BY CASE i.status WHEN 'closed' THEN 1 ELSE 0 END, i.accepted_at DESC, i.created_at DESC`,
-  ).bind(memberId, network).all();
+  ).bind(network).all();
   return (result.results || []).map((row) => ({
     id: row.id,
     title: row.title,
@@ -100,7 +98,6 @@ export async function listBoardIssues(db, network, memberId) {
     summary: row.summary || "",
     position: row.position || "reviewing",
     status: row.status,
-    stance: voteStance(row.stance),
   }));
 }
 

@@ -54,7 +54,6 @@ import {
   deleteBoardRowsForMember,
   issueBoardAdmin,
   listBoardIssues,
-  toggleVote,
   updateBoard,
 } from "./issue-board.js";
 import { publicOrigin, requestPinnedNetwork, tourismDomainRedirect } from "./hosts.js";
@@ -704,7 +703,7 @@ async function listFlagPage(env, db, session, url, page) {
   try {
     const rows = await listFlaggedIssues(db);
     const counts = await boardCountsIfReady(env, db);
-    const sort = url.searchParams.get("sort") === "votes" ? "votes" : "";
+    const sort = url.searchParams.get("sort") === "comments" ? "comments" : "";
     return page(renderFlaggedIssues({ env, session, rows, counts, sort }));
   } catch (error) {
     if (!missingTable(error)) throw error;
@@ -1945,12 +1944,12 @@ async function memberRoutes(request, env, db, url, page, redirect) {
   }
   const mediaMatch = path.match(/^\/hub\/media\/([0-9a-f-]{36})$/);
   if (mediaMatch && (request.method === "GET" || request.method === "HEAD")) return serveMedia(request, env, db, session, admin, memberships, mediaMatch[1], page);
-  const boardAction = path.match(/^\/hub\/(business|builders|tourism)\/issues\/([0-9a-f-]{36})\/(vote|comment)$/);
+  const boardAction = path.match(/^\/hub\/(business|builders|tourism)\/issues\/([0-9a-f-]{36})\/comment$/);
   if (boardAction) {
     const boardNetwork = boardAction[1];
     const boardAlso = memberships.filter((id) => id !== boardNetwork);
     if ((pinned && boardNetwork !== pinned) || !memberships.includes(boardNetwork) || !boardEnabled(env, boardNetwork)) return page(renderMessage({ env, title: "Not found", message: "That page is not available.", session, admin }), 404);
-    return boardActionRoute(request, env, db, session, admin, url, page, redirect, boardNetwork, boardAlso, boardAction[2], boardAction[3]);
+    return boardActionRoute(request, env, db, session, admin, url, page, redirect, boardNetwork, boardAlso, boardAction[2]);
   }
   const networkMatch = path.match(/^\/hub\/(business|builders|tourism)(?:\/([a-z0-9]+(?:-[a-z0-9]+)*))?$/);
   if (!networkMatch) return page(renderMessage({ env, title: "Not found", message: "That page is not available.", session, admin }), 404);
@@ -2065,33 +2064,21 @@ async function boardRoute(request, env, db, session, admin, url, page, network, 
     return page(renderMessage({ env, title: "Issues we're looking into", message: "The board needs the latest database migration before it can open.", session, admin, network, also }), 503);
   }
   const notices = {
-    commented: "Thanks. Your private comment was sent to the admin.",
-    supported: "Thanks. You support this proposal.",
-    opposed: "Thanks. You oppose this proposal.",
-    cleared: "Your stance was cleared.",
+    commented: "Thanks. Your comment was sent to the admin.",
   };
   const message = notices[url.searchParams.get("done") || ""] || "";
   return page(renderIssueBoard({ env, session, admin, network, also, issues, message, ...extra }), extra.status || 200);
 }
 
-async function boardActionRoute(request, env, db, session, admin, url, page, redirect, network, also, issueId, action) {
+async function boardActionRoute(request, env, db, session, admin, url, page, redirect, network, also, issueId) {
   if (request.method !== "POST") return page(renderMessage({ env, title: "Not found", message: "That page is not available.", session, admin, network, also }), 405);
   const form = await request.formData();
   if (!(await csrfOk(session, form))) return page(renderMessage({ env, title: "Form expired", message: "The form expired. Reload the page and try again.", session, admin, network, also }), 403);
   const member = await boardMember(db, session);
   if (!member) return page(renderMessage({ env, title: "Not found", message: "That page is not available.", session, admin, network, also }), 404);
   const now = nowIso();
+  const body = String(form.get("body") || "");
   try {
-    if (action === "vote") {
-      const result = await toggleVote(db, { issueId, network, memberId: member.id, now, stance: form.get("stance") });
-      if (!result.ok && result.status === 400) {
-        return page(renderMessage({ env, title: "Issues we're looking into", message: result.error, session, admin, network, also }), 400);
-      }
-      if (!result.ok) return page(renderMessage({ env, title: "Not found", message: result.error, session, admin, network, also }), result.status || 404);
-      const done = result.stance === "support" ? "supported" : result.stance === "oppose" ? "opposed" : "cleared";
-      return redirect(`/hub/${network}/issues?done=${done}#issue-${issueId}`);
-    }
-    const body = String(form.get("body") || "");
     const emailHit = await rateLimited(db, `comment-email:${session.email}`, COMMENT_EMAIL_LIMIT);
     const ipHit = await rateLimited(db, `comment-ip:${clientIp(request)}`, COMMENT_IP_LIMIT);
     if (emailHit || ipHit) {
