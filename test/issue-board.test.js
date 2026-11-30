@@ -80,7 +80,7 @@ async function accept(env, extra = {}) {
   return call(env, `/admin/issues/${ISSUE}/board`, {
     who: "admin",
     method: "POST",
-    form: { action: "show", board_title: "Parking at beach accesses", board_summary: "The county may remove parking at two beach accesses.", status: "looking", ...extra },
+    form: { action: "show", board_title: "Parking at beach accesses", board_line: "County may cut beach parking.", board_summary: "The county may remove parking at two beach accesses.", board_position: "support", status: "looking", ...extra },
   });
 }
 
@@ -94,8 +94,11 @@ test("flagged issues stay off the board until an admin accepts them", async () =
   assert.equal(res.status, 303);
   html = await (await call(env, "/hub/tourism/issues", { who: "bea" })).text();
   assert.match(html, /Parking at beach accesses/);
+  assert.match(html, /County may cut beach parking\./);
   assert.match(html, /The county may remove parking at two beach accesses\./);
+  assert.match(html, /Our position: We support this/);
   assert.match(html, /Looking into it/);
+  assert.match(html, /I agree with our position/);
   assert.equal(html.includes("Private draft issue"), false);
   assert.equal(html.includes("Business issue"), false);
   for (const secret of ["Ada Flagger", "ada@example.com", "850-555-0100", "Long private description"]) {
@@ -105,7 +108,7 @@ test("flagged issues stay off the board until an admin accepts them", async () =
   assert.equal(/nonprofit|non-profit/i.test(html), false);
 });
 
-test("members support an issue once, can undo, and never see counts", async () => {
+test("members agree with the network position once, can undo, and never see counts", async () => {
   const { db, env } = await setup();
   await accept(env);
   const vote = (who) => call(env, `/hub/tourism/issues/${ISSUE}/vote`, { who, method: "POST", form: {} });
@@ -114,7 +117,7 @@ test("members support an issue once, can undo, and never see counts", async () =
   let row = await db.prepare("SELECT COUNT(*) AS n FROM issue_votes WHERE issue_id = ?").bind(ISSUE).first();
   assert.equal(row.n, 2);
   let html = await (await call(env, "/hub/tourism/issues?done=voted", { who: "bea" })).text();
-  assert.match(html, /You support this\. Tap to undo\./);
+  assert.match(html, /You agree with our position\. Tap to undo\./);
   assert.match(html, /aria-pressed="true"/);
   assert.equal(/\b2 (votes|supporters|members)\b/i.test(html), false);
   assert.equal(html.includes("Support: "), false);
@@ -123,7 +126,7 @@ test("members support an issue once, can undo, and never see counts", async () =
   row = await db.prepare("SELECT COUNT(*) AS n FROM issue_votes WHERE issue_id = ?").bind(ISSUE).first();
   assert.equal(row.n, 1);
   html = await (await call(env, "/hub/tourism/issues", { who: "bea" })).text();
-  assert.match(html, />I support this</);
+  assert.match(html, />I agree with our position</);
   assert.match(html, /aria-pressed="false"/);
 });
 
@@ -170,16 +173,16 @@ test("private comments go to admin only, with the member's identity", async () =
 test("admin sees support counts, voters, and can sort by support", async () => {
   const { env } = await setup();
   await accept(env);
-  await call(env, `/admin/issues/${PRIVATE}/board`, { who: "admin", method: "POST", form: { action: "show", board_title: "", board_summary: "", status: "action" } });
+  await call(env, `/admin/issues/${PRIVATE}/board`, { who: "admin", method: "POST", form: { action: "show", board_title: "", board_line: "A private draft now on the board.", board_summary: "", board_position: "reviewing", status: "action" } });
   for (const who of ["ada", "bea"]) await call(env, `/hub/tourism/issues/${PRIVATE}/vote`, { who, method: "POST", form: {} });
   await call(env, `/hub/tourism/issues/${ISSUE}/vote`, { who: "bea", method: "POST", form: {} });
   const detail = await (await call(env, `/admin/issues/${PRIVATE}`, { who: "admin" })).text();
-  assert.match(detail, /Support: 2/);
+  assert.match(detail, /Agreed: 2/);
   assert.match(detail, /Ada Flagger · ada@example\.com/);
   assert.match(detail, /Bea Voter · bea@example\.com/);
   const list = await (await call(env, "/admin/issues?sort=votes", { who: "admin" })).text();
-  assert.match(list, /<th>Support<\/th>/);
-  assert.match(list, /<strong>Most support<\/strong>/);
+  assert.match(list, /<th>Agreed<\/th>/);
+  assert.match(list, /<strong>Most agreement<\/strong>/);
   assert.equal((list.match(/>On the board</g) || []).length, 2);
   assert.ok(list.indexOf("Private draft issue") < list.indexOf("Beach access parking cut"));
   const member = await (await call(env, "/hub/tourism/issues", { who: "bea" })).text();
@@ -192,11 +195,12 @@ test("admin sees support counts, voters, and can sort by support", async () => {
 test("admin can edit and hide a board issue", async () => {
   const { env } = await setup();
   await accept(env);
-  await call(env, `/admin/issues/${ISSUE}/board`, { who: "admin", method: "POST", form: { action: "save", board_title: "Beach parking", board_summary: "Updated.", status: "closed" } });
+  await call(env, `/admin/issues/${ISSUE}/board`, { who: "admin", method: "POST", form: { action: "save", board_title: "Beach parking", board_line: "County may cut beach parking.", board_summary: "Updated.", board_position: "oppose", status: "closed" } });
   let html = await (await call(env, "/hub/tourism/issues", { who: "bea" })).text();
   assert.match(html, /Beach parking/);
+  assert.match(html, /Our position: We oppose this/);
   assert.match(html, /Resolved/);
-  await call(env, `/admin/issues/${ISSUE}/board`, { who: "admin", method: "POST", form: { action: "hide", board_title: "Beach parking", board_summary: "Updated.", status: "closed" } });
+  await call(env, `/admin/issues/${ISSUE}/board`, { who: "admin", method: "POST", form: { action: "hide", board_title: "Beach parking", board_line: "County may cut beach parking.", board_summary: "Updated.", board_position: "oppose", status: "closed" } });
   html = await (await call(env, "/hub/tourism/issues", { who: "bea" })).text();
   assert.equal(html.includes("Beach parking"), false);
   const vote = await call(env, `/hub/tourism/issues/${ISSUE}/vote`, { who: "bea", method: "POST", form: {} });
@@ -234,3 +238,61 @@ test("deleting a member also clears their board votes, comments, and issues", as
   row = await db.prepare("SELECT COUNT(*) AS n FROM flagged_issues WHERE member_id = ?").bind(ADA).first();
   assert.equal(row.n, 0);
 });
+
+test("an accepted business issue never appears on the tourism board", async () => {
+  const { db, env } = await setup("tourism,business");
+  await accept(env);
+  const showBusiness = await call(env, `/admin/issues/${OTHER}/board`, {
+    who: "admin",
+    method: "POST",
+    form: { action: "show", board_title: "Business board issue", board_line: "A business-only board issue.", board_summary: "This belongs on the business board only.", board_position: "support", status: "looking" },
+  });
+  assert.equal(showBusiness.status, 303);
+  const html = await (await call(env, "/hub/tourism/issues", { who: "bea" })).text();
+  assert.match(html, /Parking at beach accesses/);
+  assert.equal(html.includes("Business board issue"), false);
+  assert.equal(html.includes("Business issue"), false);
+  const vote = await call(env, `/hub/tourism/issues/${OTHER}/vote`, { who: "bea", method: "POST", form: {} });
+  assert.equal(vote.status, 404);
+  await db.prepare("INSERT INTO memberships (member_id, network, role, status, created_at, updated_at) VALUES (?, 'business', 'member', 'approved', ?, ?)").bind(BEA, NOW, NOW).run();
+  const cross = await call(env, `/hub/business/issues/${ISSUE}/vote`, { who: "bea", method: "POST", form: {} });
+  assert.equal(cross.status, 404);
+});
+
+test("admin must set a one-line summary, and the description starts from the member text", async () => {
+  const { env } = await setup();
+  const form = await (await call(env, `/admin/issues/${ISSUE}`, { who: "admin" })).text();
+  assert.match(form, /placeholder="One line on what this issue is about"/);
+  assert.match(form, /Long private description from Ada with her phone 850-555-0100\.<\/textarea>/);
+  assert.match(form, /Still reviewing/);
+  assert.match(form, /We support this/);
+  assert.match(form, /We oppose this/);
+  const missing = await call(env, `/admin/issues/${ISSUE}/board`, {
+    who: "admin",
+    method: "POST",
+    form: { action: "show", board_title: "Parking", board_line: "", board_summary: "Edited for members.", board_position: "reviewing", status: "looking" },
+  });
+  assert.equal(missing.status, 400);
+  assert.match(await missing.text(), /Add a short one-line summary for members\./);
+  const bad = await call(env, `/admin/issues/${ISSUE}/board`, {
+    who: "admin",
+    method: "POST",
+    form: { action: "show", board_title: "Parking", board_line: "County may cut beach parking.", board_summary: "Edited for members.", board_position: "nope", status: "looking" },
+  });
+  assert.equal(bad.status, 400);
+  assert.match(await bad.text(), /Choose the network position\./);
+  const shown = await call(env, `/admin/issues/${ISSUE}/board`, {
+    who: "admin",
+    method: "POST",
+    form: { action: "show", board_title: "Parking", board_line: "County may cut beach parking.", board_summary: "Edited for members.", board_position: "reviewing", status: "looking" },
+  });
+  assert.equal(shown.status, 303);
+  const html = await (await call(env, "/hub/tourism/issues", { who: "bea" })).text();
+  assert.match(html, /County may cut beach parking\./);
+  assert.match(html, /Edited for members\./);
+  assert.match(html, /Our position: Still reviewing/);
+  assert.equal(html.includes("850-555-0100"), false);
+  assert.equal(html.includes("Long private description"), false);
+  assert.equal(/[\u2013\u2014]/.test(html), false);
+});
+

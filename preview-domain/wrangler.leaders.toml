@@ -1,0 +1,26 @@
+# PREVIEW ONLY. Worker leaders-domain-preview, sample data only.
+# This workers.dev hostname acts as the Business Leaders host, so you can
+# check redirects and the other-network sign-in side of the switcher.
+# Deploy from the repo root with:
+#   npx wrangler deploy --config preview-domain/wrangler.leaders.toml
+# Do not add routes or custom domains. Do not bind walton-hub.
+name = "leaders-domain-preview"
+main = "worker.js"
+compatibility_date = "2026-11-07"
+workers_dev = true
+preview_urls = false
+
+[[d1_databases]]
+binding = "DB"
+database_name = "tourism-domain-preview"
+database_id = "a33cfab8-3561-4727-9266-9cc1958a6eb5"
+migrations_dir = "../migrations"
+
+[vars]
+ADMIN_EMAILS = "admin.sample@preview.invalid"
+ISSUE_BOARD_NETWORKS = "tourism"
+TOURISM_HOST = "tourism-domain-preview.352marc.workers.dev"
+BUSINESS_HOST = "leaders-domain-preview.352marc.workers.dev"
+REDIRECT_TOURISM_DOMAIN = "1"
+
+# STAFF_PREVIEW_PASSWORD is a Worker secret and is not stored in this file.

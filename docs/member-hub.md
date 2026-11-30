@@ -24,7 +24,7 @@ Apply the schema to the remote database:
 npx wrangler d1 migrations apply walton-hub --remote
 ```
 
-Run that again after new migration files land. `migrations/0002_application_notes.sql` adds private application notes. Do not skip it, or the application page cannot load notes. `migrations/0003_flagged_issues.sql` adds flagged issues and their file records. Apply it before members use Flag a County Issue. The hub still loads without it. Saving an issue then says the migration is needed. `migrations/0004_content_share_all.sql` adds a checkbox so one published item can show in Latest on every network. Without it, items still publish on the network they were saved for, and the editor says the migration is needed if that box was checked. `migrations/0005_login_events.sql` stores one row each time a magic-link sign-in creates a session. The admin members list, member page, and application page show the count and the last sign-in in Central Time. Sign-in still works before this migration is applied. Those fields show 0 and Never until the table exists. `migrations/0006_referrals_points.sql` adds a referral code per member per network, stores the referrer on each application, and adds `points_events`. Points are one total per member: 10 for being approved (welcome bonus), 10 when someone they referred is approved, 5 once for installing the app, and 2 each for following on Facebook and LinkedIn, once per network. The same file backfills the welcome bonus for members who are already approved. That backfill is safe to run again. The hub still loads before this migration is applied. Invite links then use the plain join page, new applications are saved without a referrer, and points show as 0. `migrations/0007_member_ideas.sql` adds `member_ideas` for the idea card on each network hub. Apply it before members use that card. The hub still loads without it. Saving an idea then says the migration is needed. Ideas do not award points. `migrations/0008_issue_board.sql` adds the members' issue board: board fields on `flagged_issues`, plus `issue_votes` and `issue_comments`. The board stays off until `ISSUE_BOARD_NETWORKS` names a network, and the hub still loads without this migration.
+Run that again after new migration files land. `migrations/0002_application_notes.sql` adds private application notes. Do not skip it, or the application page cannot load notes. `migrations/0003_flagged_issues.sql` adds flagged issues and their file records. Apply it before members use Flag a County Issue. The hub still loads without it. Saving an issue then says the migration is needed. `migrations/0004_content_share_all.sql` adds a checkbox so one published item can show in Latest on every network. Without it, items still publish on the network they were saved for, and the editor says the migration is needed if that box was checked. `migrations/0005_login_events.sql` stores one row each time a magic-link sign-in creates a session. The admin members list, member page, and application page show the count and the last sign-in in Central Time. Sign-in still works before this migration is applied. Those fields show 0 and Never until the table exists. `migrations/0006_referrals_points.sql` adds a referral code per member per network, stores the referrer on each application, and adds `points_events`. Points are one total per member: 10 for being approved (welcome bonus), 10 when someone they referred is approved, 5 once for installing the app, and 2 each for following on Facebook and LinkedIn, once per network. The same file backfills the welcome bonus for members who are already approved. That backfill is safe to run again. The hub still loads before this migration is applied. Invite links then use the plain join page, new applications are saved without a referrer, and points show as 0. `migrations/0007_member_ideas.sql` adds `member_ideas` for the idea card on each network hub. Apply it before members use that card. The hub still loads without it. Saving an idea then says the migration is needed. Ideas do not award points. `migrations/0008_issue_board.sql` adds the members' issue board: board fields on `flagged_issues`, plus `issue_votes` and `issue_comments`. The board stays off until `ISSUE_BOARD_NETWORKS` names a network, and the hub still loads without this migration. `migrations/0009_board_position.sql` adds the network's position and a required one-line summary for issues on the board. Apply it before admins accept new issues onto the board. The hub still loads without it. Saving board fields then says the migration is needed.
 
 Local preview:
 
@@ -129,17 +129,20 @@ Header: `X-Hub-Key: <HUB_INGEST_KEY>`
 
 ## Network sign-in
 
-Members sign in to one network at a time.
+Members sign in to one network at a time. Tourism login and the tourism hub are meant to live on waltontourism.org. Business and Builders hubs stay on waltonleaders.org until those sites are split later.
 
 - Business Leaders: https://waltonleaders.org/login/business
 - Builders: https://waltonleaders.org/login/builders
-- Tourism: https://waltonleaders.org/login/tourism
+- Tourism, after go-live: https://waltontourism.org/login
+- Tourism, until go-live: https://waltonleaders.org/login/tourism
 
-`/login?network=builders` opens the same page as `/login/builders`. Plain https://waltonleaders.org/login lists the three networks and does not send a sign-in link.
+Until go-live, leave `REDIRECT_TOURISM_DOMAIN` unset. When that var is `1`, https://waltonleaders.org/login/tourism and https://waltonleaders.org/hub/tourism redirect to the tourism host. The tourism public site should then link to https://waltontourism.org/login. The hub Worker's `wrangler.toml` lists the Leaders custom domains plus path-only routes on waltontourism.org and www.waltontourism.org (`/login*`, `/logout`, `/hub*`, `/admin*`, `/api/hub/*`, `/pwa*`, `/sw.js`, `/hub-assets/*`). Do not add a catch-all on those hosts. A deploy uses that list as the source of truth, so the Leaders custom domains must stay in the file.
 
-The Builders site should link to https://waltonleaders.org/login/builders. The Tourism site should link to https://waltonleaders.org/login/tourism.
+`/login?network=builders` opens the same page as `/login/builders`. Plain https://waltonleaders.org/login lists the three networks and does not send a sign-in link. On the tourism host, `/login` is the tourism sign-in only.
 
-After the link is opened, the member lands on that network's hub. `/hub` sends them to the network they last signed in through, or to their earliest approved network. A person in more than one network sees a short line on the network page linking to each other hub.
+After the link is opened, the member lands on that network's hub. `/hub` sends them to the network they last signed in through, or to their earliest approved network, unless the host is pinned to tourism, in which case it stays on the tourism hub. A person in more than one network sees a short line linking to sign-in on each other network's own domain. Sessions stay on the host that issued them.
+
+Admin pages work on every host. Admins can grant or remove networks from the member page as well as from an application.
 
 Approving an application can also add the other networks. The applied network stays included. Each checked network gets a membership. MailerLite is updated once with the master group plus that network's group and approved group, so each welcome automation can run. The application notes record the networks that were added.
 
@@ -153,16 +156,18 @@ The hub button reads Flag a County Issue, so members know it is for county issue
 
 Turned on per network with the var `ISSUE_BOARD_NETWORKS`, a comma list such as `tourism`. It is not set in this repo's `wrangler.toml`, so the live site has no board until that var is added and migration 0008 is applied.
 
-- A flagged issue stays private until an admin opens it at `/admin/issues/<id>` and presses Accept and show on board. The admin can set a short board title, a brief description, and the status (Looking into it, In progress, or Resolved), save changes later, or hide it.
-- Members see the board at `/hub/<network>/issues`, titled "Issues we're looking into". Each issue shows its board title, description, and status. Members never see who flagged it, who supports it, or how many support it.
-- A signed-in member can press I support this once per issue and press it again to undo. The page shows only whether that member supports it.
+- A flagged issue stays private until an admin opens it at `/admin/issues/<id>` and presses Accept and show on board. The admin sets a short board title, a required one-line summary (shown under the title), a description (the form starts with the member's original text so the admin can edit it), the network's position (We support this, We oppose this, or Still reviewing), and the status (Looking into it, In progress, or Resolved). They can save changes later or hide it. The position defaults to Still reviewing.
+- Members see the board at `/hub/<network>/issues`, titled "Issues we're looking into". Each issue shows its board title, one-line summary, description, our position, and status. Members never see who flagged it, who agreed, or how many agreed.
+- A signed-in member can press I agree with our position once per issue and press it again to undo. The page shows only whether that member agreed. Vote counts and names stay admin only.
 - Send a private comment to admin opens a short form under each issue. Comments are saved with the member's identity and shown only on the admin issue page.
-- The admin list at `/admin/issues` shows Board, Support, and Comments columns and can sort by most support. The admin issue page lists the supporters and the private comments with names and emails.
+- The admin list at `/admin/issues` shows Board, Agreed, and Comments columns and can sort by most agreement. The admin issue page lists who agreed and the private comments with names and emails.
 - Deleting a member also deletes their votes and comments, and the votes and comments on issues they flagged.
 
 ### Preview
 
 `preview/` holds a preview-only Worker, `tourism-issues-preview`, with its own D1 database `tourism-issues-preview` and SAMPLE data. It is not part of the live deploy. Every page asks for the preview password (the Worker secret `STAFF_PREVIEW_PASSWORD`) and lets the viewer open the preview as a sample member or the sample admin, so no sign-in email is sent. Routes that send mail, call MailerLite, or take applications are turned off.
+
+`preview-domain/` holds two later preview-only Workers, `tourism-domain-preview` and `leaders-domain-preview`, that share a separate D1 database `tourism-domain-preview` and SAMPLE data. They are not part of the live deploy and must never bind `walton-hub`. The tourism Worker acts as the tourism host. The leaders Worker acts as the Business Leaders host, with tourism path redirects turned on for the preview. See `preview-domain/README.md`.
 
 ```bash
 npx wrangler d1 migrations apply tourism-issues-preview --remote --config preview/wrangler.toml

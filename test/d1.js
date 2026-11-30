@@ -13,6 +13,7 @@ export function openHubDb(options = {}) {
     "0006_referrals_points.sql",
     "0007_member_ideas.sql",
     "0008_issue_board.sql",
+    "0009_board_position.sql",
   ];
   for (const file of files) {
     db.exec(readFileSync(new URL(`../migrations/${file}`, import.meta.url), "utf8"));

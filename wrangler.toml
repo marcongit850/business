@@ -1,9 +1,91 @@
 # Serves https://waltonleaders.org and www.waltonleaders.org.
-# Custom domains are attached in Cloudflare. Do not remove them from this file's deploy.
+# Those hosts are listed as custom domains below. Keep them in this file.
+# A deploy treats this list as the source of truth and would remove a
+# domain that is attached only in the dashboard.
+#
+# Path routes on waltontourism.org and www.waltontourism.org send only the
+# tourism login, hub, admin, and hub assets to this Worker. Do not add a
+# catch-all on those hosts, or this Worker would take over the public
+# tourism site. Leave REDIRECT_TOURISM_DOMAIN unset until those routes
+# are confirmed live.
 name = "business-preview"
 main = "src/index.js"
 compatibility_date = "2026-11-07"
 workers_dev = true
+
+# Existing Leaders custom domains. Do not omit these.
+[[routes]]
+pattern = "waltonleaders.org"
+custom_domain = true
+
+[[routes]]
+pattern = "www.waltonleaders.org"
+custom_domain = true
+
+# Tourism hub paths only. No catch-all.
+[[routes]]
+pattern = "waltontourism.org/login*"
+zone_name = "waltontourism.org"
+
+[[routes]]
+pattern = "waltontourism.org/logout"
+zone_name = "waltontourism.org"
+
+[[routes]]
+pattern = "waltontourism.org/hub*"
+zone_name = "waltontourism.org"
+
+[[routes]]
+pattern = "waltontourism.org/admin*"
+zone_name = "waltontourism.org"
+
+[[routes]]
+pattern = "waltontourism.org/api/hub/*"
+zone_name = "waltontourism.org"
+
+[[routes]]
+pattern = "waltontourism.org/pwa*"
+zone_name = "waltontourism.org"
+
+[[routes]]
+pattern = "waltontourism.org/sw.js"
+zone_name = "waltontourism.org"
+
+[[routes]]
+pattern = "waltontourism.org/hub-assets/*"
+zone_name = "waltontourism.org"
+
+[[routes]]
+pattern = "www.waltontourism.org/login*"
+zone_name = "waltontourism.org"
+
+[[routes]]
+pattern = "www.waltontourism.org/logout"
+zone_name = "waltontourism.org"
+
+[[routes]]
+pattern = "www.waltontourism.org/hub*"
+zone_name = "waltontourism.org"
+
+[[routes]]
+pattern = "www.waltontourism.org/admin*"
+zone_name = "waltontourism.org"
+
+[[routes]]
+pattern = "www.waltontourism.org/api/hub/*"
+zone_name = "waltontourism.org"
+
+[[routes]]
+pattern = "www.waltontourism.org/pwa*"
+zone_name = "waltontourism.org"
+
+[[routes]]
+pattern = "www.waltontourism.org/sw.js"
+zone_name = "waltontourism.org"
+
+[[routes]]
+pattern = "www.waltontourism.org/hub-assets/*"
+zone_name = "waltontourism.org"
 
 # Sign-in mail uses hello@waltonleaders.org. Applicant thank-you mail uses each network hello@ address.
 # Notices to marc@whpinc.com still use this binding, from marc@2911studio.com.

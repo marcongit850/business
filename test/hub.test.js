@@ -244,7 +244,7 @@ test("member queries keep network and published scope", () => {
   assert.equal(hub.slice(profileStart, profileEnd).includes("application_notes"), false);
   assert.equal(memberFacing.includes("application_notes"), false);
   assert.match(hub.slice(hub.indexOf("async function addToMailerLite"), hub.indexOf("function parseFields")), /mailerLitePayload\(email, name, groups\)/);
-  assert.match(hub, /signInDestination\(isAdmin, next, requested, memberships\)/);
+  assert.match(hub, /signInDestination\(isAdmin, next, requested, memberships, env\)/);
   assert.match(hub, /carryApplicationNotes\(db, application, memberId\)/);
 });
 
@@ -502,6 +502,10 @@ test("phones, websites, return paths, and note copies stay safe", () => {
   assert.equal(safeReturnPath("/\\evil.com"), "");
   assert.equal(safeReturnPath("/admin/../../etc"), "");
   assert.equal(safeReturnPath("/login"), "");
+  assert.equal(safeReturnPath("https://waltontourism.org/hub/tourism"), "https://waltontourism.org/hub/tourism");
+  assert.equal(safeReturnPath("https://waltonleaders.org/hub/tourism"), "/hub/tourism");
+  assert.equal(safeReturnPath("https://evil.com/hub/tourism"), "");
+  assert.equal(safeReturnPath("https://preview.example.workers.dev/hub/tourism", { TOURISM_HOST: "preview.example.workers.dev" }), "https://preview.example.workers.dev/hub/tourism");
   assert.equal(signInDestination(true, ""), "/admin");
   assert.equal(signInDestination(false, ""), "/hub");
   assert.equal(signInDestination(true, "/hub/business"), "/hub/business");

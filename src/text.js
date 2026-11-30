@@ -1,3 +1,4 @@
+import { allowedReturnOrigins, isAllowedReturnPath } from "./hosts.js";
 import { networkId } from "./networks.js";
 
 export const SIGN_IN_FROM = "hello@waltonleaders.org";
@@ -108,24 +109,34 @@ export function externalUrl(value) {
   return safeUrl(hasScheme ? raw : `https://${raw}`);
 }
 
-export function safeReturnPath(value) {
+export function safeReturnPath(value, env) {
   const raw = String(value ?? "").trim();
-  if (!raw || raw.length > 500 || !raw.startsWith("/") || raw.startsWith("//") || raw.includes("\\")) return "";
+  if (!raw || raw.length > 500 || raw.startsWith("//") || raw.includes("\\")) return "";
   if (/[\u0000-\u001f\u007f]/.test(raw)) return "";
+  const relative = raw.startsWith("/") && !raw.startsWith("//");
+  if (!relative && !/^https:\/\//i.test(raw)) return "";
   let url;
   try {
     url = new URL(raw, "https://waltonleaders.org");
   } catch {
     return "";
   }
-  if (url.origin !== "https://waltonleaders.org" || url.username || url.password) return "";
+  if (url.username || url.password) return "";
   const path = url.pathname.replace(/\/+$/, "") || "/";
-  if (path !== "/admin" && path !== "/hub" && !path.startsWith("/admin/") && !path.startsWith("/hub/")) return "";
-  return `${path}${url.search}`;
+  if (!isAllowedReturnPath(path)) return "";
+  if (relative) {
+    if (url.origin !== "https://waltonleaders.org") return "";
+    return `${path}${url.search}`;
+  }
+  if (!allowedReturnOrigins(env).has(url.origin)) return "";
+  if (url.origin === "https://waltonleaders.org" || url.origin === "https://www.waltonleaders.org") {
+    return `${path}${url.search}`;
+  }
+  return `${url.origin}${path}${url.search}`;
 }
 
-export function signInDestination(isAdmin, next, network, memberships) {
-  const safe = safeReturnPath(next);
+export function signInDestination(isAdmin, next, network, memberships, env) {
+  const safe = safeReturnPath(next, env);
   if (safe) return safe;
   const id = networkId(network);
   const list = Array.isArray(memberships) ? memberships : [];
@@ -133,11 +144,11 @@ export function signInDestination(isAdmin, next, network, memberships) {
   return isAdmin ? "/admin" : "/hub";
 }
 
-export function loginPath({ notice = "", sent = false, next = "", network = "" } = {}) {
+export function loginPath({ notice = "", sent = false, next = "", network = "", env } = {}) {
   const params = new URLSearchParams();
   if (sent) params.set("sent", "1");
   if (notice) params.set("notice", notice);
-  const safe = safeReturnPath(next);
+  const safe = safeReturnPath(next, env);
   if (safe) params.set("next", safe);
   const query = params.toString();
   const id = networkId(network);
@@ -145,10 +156,10 @@ export function loginPath({ notice = "", sent = false, next = "", network = "" }
   return query ? `${path}?${query}` : path;
 }
 
-export function verifyLinkPath(token, next, network) {
+export function verifyLinkPath(token, next, network, env) {
   const params = new URLSearchParams();
   params.set("token", String(token ?? ""));
-  const safe = safeReturnPath(next);
+  const safe = safeReturnPath(next, env);
   if (safe) params.set("next", safe);
   const id = networkId(network);
   if (id) params.set("network", id);
