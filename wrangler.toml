@@ -6,7 +6,7 @@
 # Path routes on waltontourism.org and www.waltontourism.org send only the
 # tourism login, hub, admin, and hub assets to this Worker. Do not add a
 # catch-all on those hosts, or this Worker would take over the public
-# tourism site. Leave REDIRECT_TOURISM_DOMAIN unset until those routes
+# tourism site. REDIRECT_TOURISM_DOMAIN is on now that those routes
 # are confirmed live.
 name = "business-preview"
 main = "src/index.js"
@@ -120,6 +120,7 @@ bucket_name = "walton-hub-media"
 
 [vars]
 ADMIN_EMAILS = "marc@whpinc.com"
+REDIRECT_TOURISM_DOMAIN = "1"
 ISSUE_BOARD_NETWORKS = "tourism"
 MAILERLITE_GROUP_MASTER = "204225136696493336"
 MAILERLITE_GROUP_BUSINESS = "204225137081320769"
