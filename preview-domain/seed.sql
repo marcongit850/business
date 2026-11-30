@@ -43,7 +43,16 @@ INSERT INTO flagged_issues (id, network, member_id, title, body, where_text, dea
    'new', '2026-11-28T15:00:00.000Z', '2026-11-28T15:00:00.000Z', 0, '', '', '', 'reviewing', NULL),
   ('10000000-0000-4000-8000-000000000005', 'tourism', 'd0000000-0000-4000-8000-00000000000d',
    'SAMPLE: Parking again (duplicate)', 'SAMPLE private description. Accepted earlier, then hidden by the admin.', '', '', '', '', 0,
-   'looking', '2026-11-19T15:00:00.000Z', '2026-11-20T15:00:00.000Z', 0, 'SAMPLE: Parking again', 'Parking question raised again.', '', 'reviewing', '2026-11-20T12:00:00.000Z');
+   'looking', '2026-11-19T15:00:00.000Z', '2026-11-20T15:00:00.000Z', 0, 'SAMPLE: Parking again', 'Parking question raised again.', '', 'reviewing', '2026-11-20T12:00:00.000Z'),
+  ('10000000-0000-4000-8000-000000000007', 'tourism', 'a0000000-0000-4000-8000-00000000000a',
+   'Thoughts on a Dec. 1 TDC campaign item',
+   'SAMPLE private description from the member. Only admins see this full text.',
+   '', '', '', '', 1,
+   'looking', '2026-11-29T15:00:00.000Z', '2026-11-30T16:39:51.572Z', 1,
+   'TDC proposal to spend up to $265,000 of Tourism reserves on a South Walton Teen and Destination Stewardship Campaign',
+   'On Dec. 1 the TDC will consider recommending that the county authorize up to $265,000 from Tourism reserves for this FY27 campaign.',
+   'On Dec. 1, the Tourist Development Council will consider whether to recommend that the Board of County Commissioners authorize up to $265,000 from Tourism reserves for the FY27 South Walton Teen and Destination Stewardship Campaign. The campaign is meant to set expectations for visiting families and teenagers and protect South Walton''s reputation as a family-friendly destination. A member asked the TDC to request more supporting documentation, a cost-benefit analysis, and a detailed implementation plan before recommending these funds.',
+   'reviewing', '2026-11-30T16:39:51.572Z');
 
 INSERT INTO issue_votes (issue_id, member_id, created_at) VALUES
   ('10000000-0000-4000-8000-000000000001', 'b0000000-0000-4000-8000-00000000000b', '2026-11-23T15:00:00.000Z'),
