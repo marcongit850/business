@@ -59,7 +59,7 @@ test("each hub shows only that network's welcome, with the join and Facebook lin
     assert.equal(welcome.includes("noreferrer"), false);
     assert.match(welcome, new RegExp(`href="${NETWORKS[network].facebook.replace(/[.]/g, "\\.")}"`));
     assert.match(html, new RegExp(`href="/hub/${network}/flag"`));
-    assert.match(html, />Flag an Issue</);
+    assert.match(html, />Flag a County Issue</);
     assert.match(html, new RegExp(FLAG_PROMPT.replace(/[?]/g, "\\?")));
     assert.match(html, /Your flagged issues/);
     assert.match(html, /None yet/);

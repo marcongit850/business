@@ -24,7 +24,7 @@ Apply the schema to the remote database:
 npx wrangler d1 migrations apply walton-hub --remote
 ```
 
-Run that again after new migration files land. `migrations/0002_application_notes.sql` adds private application notes. Do not skip it, or the application page cannot load notes. `migrations/0003_flagged_issues.sql` adds flagged issues and their file records. Apply it before members use Flag an Issue. The hub still loads without it. Saving an issue then says the migration is needed. `migrations/0004_content_share_all.sql` adds a checkbox so one published item can show in Latest on every network. Without it, items still publish on the network they were saved for, and the editor says the migration is needed if that box was checked. `migrations/0005_login_events.sql` stores one row each time a magic-link sign-in creates a session. The admin members list, member page, and application page show the count and the last sign-in in Central Time. Sign-in still works before this migration is applied. Those fields show 0 and Never until the table exists. `migrations/0006_referrals_points.sql` adds a referral code per member per network, stores the referrer on each application, and adds `points_events`. Points are one total per member: 10 for being approved (welcome bonus), 10 when someone they referred is approved, 5 once for installing the app, and 2 each for following on Facebook and LinkedIn, once per network. The same file backfills the welcome bonus for members who are already approved. That backfill is safe to run again. The hub still loads before this migration is applied. Invite links then use the plain join page, new applications are saved without a referrer, and points show as 0. `migrations/0007_member_ideas.sql` adds `member_ideas` for the idea card on each network hub. Apply it before members use that card. The hub still loads without it. Saving an idea then says the migration is needed. Ideas do not award points.
+Run that again after new migration files land. `migrations/0002_application_notes.sql` adds private application notes. Do not skip it, or the application page cannot load notes. `migrations/0003_flagged_issues.sql` adds flagged issues and their file records. Apply it before members use Flag a County Issue. The hub still loads without it. Saving an issue then says the migration is needed. `migrations/0004_content_share_all.sql` adds a checkbox so one published item can show in Latest on every network. Without it, items still publish on the network they were saved for, and the editor says the migration is needed if that box was checked. `migrations/0005_login_events.sql` stores one row each time a magic-link sign-in creates a session. The admin members list, member page, and application page show the count and the last sign-in in Central Time. Sign-in still works before this migration is applied. Those fields show 0 and Never until the table exists. `migrations/0006_referrals_points.sql` adds a referral code per member per network, stores the referrer on each application, and adds `points_events`. Points are one total per member: 10 for being approved (welcome bonus), 10 when someone they referred is approved, 5 once for installing the app, and 2 each for following on Facebook and LinkedIn, once per network. The same file backfills the welcome bonus for members who are already approved. That backfill is safe to run again. The hub still loads before this migration is applied. Invite links then use the plain join page, new applications are saved without a referrer, and points show as 0. `migrations/0007_member_ideas.sql` adds `member_ideas` for the idea card on each network hub. Apply it before members use that card. The hub still loads without it. Saving an idea then says the migration is needed. Ideas do not award points. `migrations/0008_issue_board.sql` adds the members' issue board: board fields on `flagged_issues`, plus `issue_votes` and `issue_comments`. The board stays off until `ISSUE_BOARD_NETWORKS` names a network, and the hub still loads without this migration.
 
 Local preview:
 
@@ -145,9 +145,32 @@ Approving an application can also add the other networks. The applied network st
 
 Approving also copies that application's answers into blank profile fields. Company, phone, website, role, about, and any other answer that matches a profile column are copied. A value already on the profile is left as the member saved it. Answers stay as the applicant typed them. Opening the profile does the same fill for approved members whose fields are still blank, from their approved applications, oldest first.
 
-## Flag an issue
+## Flag a county issue
 
-An approved member can flag an issue on the hub of a network they belong to. The form stays on that network. Files are stored in the private `walton-hub-media` bucket. PDF, image, and Word files are accepted, up to 5 files and 10 MB each. A notice goes to marc@whpinc.com from that network's hello@ address, with Reply-To set to the member. The member does not get a copy. Admins see the list at `/admin/issues` and can set the status to New, Looking into it, Taking action, or Closed. Members see only their own issues for the network they are viewing.
+The hub button reads Flag a County Issue, so members know it is for county issues and not website problems. An approved member can flag an issue on the hub of a network they belong to. The form stays on that network. Files are stored in the private `walton-hub-media` bucket. PDF, image, and Word files are accepted, up to 5 files and 10 MB each. A notice goes to marc@whpinc.com from that network's hello@ address, with Reply-To set to the member. The member does not get a copy. Admins see the list at `/admin/issues` and can set the status to New, Looking into it, In progress, or Resolved. Members see only their own issues for the network they are viewing.
+
+## Members' issue board
+
+Turned on per network with the var `ISSUE_BOARD_NETWORKS`, a comma list such as `tourism`. It is not set in this repo's `wrangler.toml`, so the live site has no board until that var is added and migration 0008 is applied.
+
+- A flagged issue stays private until an admin opens it at `/admin/issues/<id>` and presses Accept and show on board. The admin can set a short board title, a brief description, and the status (Looking into it, In progress, or Resolved), save changes later, or hide it.
+- Members see the board at `/hub/<network>/issues`, titled "Issues we're looking into". Each issue shows its board title, description, and status. Members never see who flagged it, who supports it, or how many support it.
+- A signed-in member can press I support this once per issue and press it again to undo. The page shows only whether that member supports it.
+- Send a private comment to admin opens a short form under each issue. Comments are saved with the member's identity and shown only on the admin issue page.
+- The admin list at `/admin/issues` shows Board, Support, and Comments columns and can sort by most support. The admin issue page lists the supporters and the private comments with names and emails.
+- Deleting a member also deletes their votes and comments, and the votes and comments on issues they flagged.
+
+### Preview
+
+`preview/` holds a preview-only Worker, `tourism-issues-preview`, with its own D1 database `tourism-issues-preview` and SAMPLE data. It is not part of the live deploy. Every page asks for the preview password (the Worker secret `STAFF_PREVIEW_PASSWORD`) and lets the viewer open the preview as a sample member or the sample admin, so no sign-in email is sent. Routes that send mail, call MailerLite, or take applications are turned off.
+
+```bash
+npx wrangler d1 migrations apply tourism-issues-preview --remote --config preview/wrangler.toml
+npx wrangler d1 execute tourism-issues-preview --remote --config preview/wrangler.toml --file preview/reset.sql
+npx wrangler d1 execute tourism-issues-preview --remote --config preview/wrangler.toml --file preview/seed.sql
+npx wrangler deploy --config preview/wrangler.toml
+npx wrangler secret put STAFF_PREVIEW_PASSWORD --config preview/wrangler.toml
+```
 
 ## Member ideas
 

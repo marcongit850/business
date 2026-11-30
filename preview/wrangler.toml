@@ -1,0 +1,22 @@
+# PREVIEW ONLY. Worker tourism-issues-preview, sample data only.
+# Deploy from the repo root with:
+#   npx wrangler deploy --config preview/wrangler.toml
+# Do not add routes or custom domains. Do not bind walton-hub, the media
+# bucket, or the EMAIL binding here.
+name = "tourism-issues-preview"
+main = "worker.js"
+compatibility_date = "2026-11-07"
+workers_dev = true
+preview_urls = false
+
+[[d1_databases]]
+binding = "DB"
+database_name = "tourism-issues-preview"
+database_id = "b48831de-92b7-409e-9ec9-9066080138b2"
+migrations_dir = "../migrations"
+
+[vars]
+ADMIN_EMAILS = "admin.sample@preview.invalid"
+ISSUE_BOARD_NETWORKS = "tourism"
+
+# STAFF_PREVIEW_PASSWORD is a Worker secret and is not stored in this file.

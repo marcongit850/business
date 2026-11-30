@@ -1,0 +1,236 @@
+import assert from "node:assert/strict";
+import { timingSafeEqual } from "node:crypto";
+import { registerHooks } from "node:module";
+import test from "node:test";
+import { openHubDb } from "./d1.js";
+
+if (typeof crypto.subtle.timingSafeEqual !== "function") {
+  Object.defineProperty(crypto.subtle, "timingSafeEqual", {
+    value: (left, right) => timingSafeEqual(Buffer.from(left), Buffer.from(right)),
+  });
+}
+
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier === "cloudflare:email") {
+      return { url: new URL("./cloudflare-email-mock.js", import.meta.url).href, shortCircuit: true };
+    }
+    return nextResolve(specifier, context);
+  },
+});
+
+const { handleHub } = await import("../src/hub.js");
+
+const NOW = "2026-11-30T14:00:00.000Z";
+const ADA = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const BEA = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const MARC = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+const ISSUE = "11111111-1111-4111-8111-111111111111";
+const PRIVATE = "22222222-2222-4222-8222-222222222222";
+const OTHER = "33333333-3333-4333-8333-333333333333";
+const TOKENS = { admin: "admin-session-token-admin-session-token-123456", ada: "ada-session-token-ada-session-token-12345678", bea: "bea-session-token-bea-session-token-12345678" };
+const CSRF = { admin: "admin-csrf", ada: "ada-csrf", bea: "bea-csrf" };
+
+function ui() {
+  return {
+    html: (body) => new Response(body, { headers: { "content-type": "text/html; charset=utf-8" } }),
+    text: (status, body) => new Response(body, { status, headers: { "content-type": "text/plain; charset=utf-8" } }),
+  };
+}
+
+async function sha256(value) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+async function setup(boardNetworks = "tourism") {
+  const db = openHubDb();
+  const people = [[ADA, "ada@example.com", "Ada Flagger", "ada"], [BEA, "bea@example.com", "Bea Voter", "bea"], [MARC, "marc@whpinc.com", "Marc", "admin"]];
+  for (const [id, email, name, key] of people) {
+    await db.prepare("INSERT INTO members (id, email, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)").bind(id, email, name, NOW, NOW).run();
+    await db.prepare("INSERT INTO memberships (member_id, network, role, status, created_at, updated_at) VALUES (?, 'tourism', 'member', 'approved', ?, ?)").bind(id, NOW, NOW).run();
+    await db.prepare(`INSERT INTO sessions (id, token_hash, email, csrf_token, expires_at, created_at)
+      VALUES (?, ?, ?, ?, '2099-01-01T00:00:00.000Z', ?)`).bind(`sess-${key}`, await sha256(TOKENS[key]), email, CSRF[key], NOW).run();
+  }
+  const issues = [
+    [ISSUE, "tourism", ADA, "Beach access parking cut", "Long private description from Ada with her phone 850-555-0100.", "new"],
+    [PRIVATE, "tourism", ADA, "Private draft issue", "Still private.", "new"],
+    [OTHER, "business", MARC, "Business issue", "Other network.", "looking"],
+  ];
+  for (const [id, network, member, title, body, status] of issues) {
+    await db.prepare(`INSERT INTO flagged_issues (id, network, member_id, title, body, status, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).bind(id, network, member, title, body, status, NOW, NOW).run();
+  }
+  const env = { DB: db, ADMIN_EMAILS: "marc@whpinc.com", ISSUE_BOARD_NETWORKS: boardNetworks };
+  return { db, env };
+}
+
+function call(env, path, { who = "", method = "GET", form } = {}) {
+  const headers = {};
+  if (who) headers.cookie = `wl_session=${TOKENS[who]}`;
+  let body;
+  if (form) {
+    headers["content-type"] = "application/x-www-form-urlencoded";
+    body = new URLSearchParams({ csrf: CSRF[who], ...form }).toString();
+  }
+  return handleHub(new Request(`https://waltonleaders.org${path}`, { method, headers, body }), env, ui());
+}
+
+async function accept(env, extra = {}) {
+  return call(env, `/admin/issues/${ISSUE}/board`, {
+    who: "admin",
+    method: "POST",
+    form: { action: "show", board_title: "Parking at beach accesses", board_summary: "The county may remove parking at two beach accesses.", status: "looking", ...extra },
+  });
+}
+
+test("flagged issues stay off the board until an admin accepts them", async () => {
+  const { env } = await setup();
+  let html = await (await call(env, "/hub/tourism/issues", { who: "bea" })).text();
+  assert.match(html, /Issues we(&#39;|')re looking into/);
+  assert.match(html, /Nothing is on the board yet/);
+  assert.equal(html.includes("Beach access parking cut"), false);
+  const res = await accept(env);
+  assert.equal(res.status, 303);
+  html = await (await call(env, "/hub/tourism/issues", { who: "bea" })).text();
+  assert.match(html, /Parking at beach accesses/);
+  assert.match(html, /The county may remove parking at two beach accesses\./);
+  assert.match(html, /Looking into it/);
+  assert.equal(html.includes("Private draft issue"), false);
+  assert.equal(html.includes("Business issue"), false);
+  for (const secret of ["Ada Flagger", "ada@example.com", "850-555-0100", "Long private description"]) {
+    assert.equal(html.includes(secret), false, secret);
+  }
+  assert.equal(/[\u2013\u2014]/.test(html), false);
+  assert.equal(/nonprofit|non-profit/i.test(html), false);
+});
+
+test("members support an issue once, can undo, and never see counts", async () => {
+  const { db, env } = await setup();
+  await accept(env);
+  const vote = (who) => call(env, `/hub/tourism/issues/${ISSUE}/vote`, { who, method: "POST", form: {} });
+  assert.equal((await vote("bea")).status, 303);
+  assert.equal((await vote("ada")).status, 303);
+  let row = await db.prepare("SELECT COUNT(*) AS n FROM issue_votes WHERE issue_id = ?").bind(ISSUE).first();
+  assert.equal(row.n, 2);
+  let html = await (await call(env, "/hub/tourism/issues?done=voted", { who: "bea" })).text();
+  assert.match(html, /You support this\. Tap to undo\./);
+  assert.match(html, /aria-pressed="true"/);
+  assert.equal(/\b2 (votes|supporters|members)\b/i.test(html), false);
+  assert.equal(html.includes("Support: "), false);
+  assert.equal(html.includes("Bea Voter"), false);
+  await vote("bea");
+  row = await db.prepare("SELECT COUNT(*) AS n FROM issue_votes WHERE issue_id = ?").bind(ISSUE).first();
+  assert.equal(row.n, 1);
+  html = await (await call(env, "/hub/tourism/issues", { who: "bea" })).text();
+  assert.match(html, />I support this</);
+  assert.match(html, /aria-pressed="false"/);
+});
+
+test("private votes stay off issues that are not on the board", async () => {
+  const { env } = await setup();
+  await accept(env);
+  for (const id of [PRIVATE, OTHER]) {
+    const res = await call(env, `/hub/tourism/issues/${id}/vote`, { who: "bea", method: "POST", form: {} });
+    assert.equal(res.status, 404, id);
+  }
+  const noCsrf = await handleHub(new Request(`https://waltonleaders.org/hub/tourism/issues/${ISSUE}/vote`, {
+    method: "POST",
+    headers: { cookie: `wl_session=${TOKENS.bea}`, "content-type": "application/x-www-form-urlencoded" },
+    body: "csrf=wrong",
+  }), env, ui());
+  assert.equal(noCsrf.status, 403);
+});
+
+test("private comments go to admin only, with the member's identity", async () => {
+  const { db, env } = await setup();
+  await accept(env);
+  const res = await call(env, `/hub/tourism/issues/${ISSUE}/comment`, { who: "bea", method: "POST", form: { body: "I park there every weekend. SAMPLE comment." } });
+  assert.equal(res.status, 303);
+  assert.match(res.headers.get("location"), /done=commented/);
+  const saved = await db.prepare("SELECT member_id, body FROM issue_comments WHERE issue_id = ?").bind(ISSUE).first();
+  assert.equal(saved.member_id, BEA);
+  for (const who of ["ada", "bea"]) {
+    const html = await (await call(env, "/hub/tourism/issues?done=commented", { who })).text();
+    assert.equal(html.includes("I park there every weekend"), false, who);
+    assert.match(html, /Send a private comment to admin/);
+  }
+  const empty = await call(env, `/hub/tourism/issues/${ISSUE}/comment`, { who: "bea", method: "POST", form: { body: "   " } });
+  assert.equal(empty.status, 400);
+  assert.match(await empty.text(), /Write a comment before you send it\./);
+  const admin = await (await call(env, `/admin/issues/${ISSUE}`, { who: "admin" })).text();
+  assert.match(admin, /I park there every weekend\. SAMPLE comment\./);
+  assert.match(admin, /Bea Voter · bea@example\.com/);
+  assert.match(admin, />On the board</);
+  assert.match(admin, /value="Parking at beach accesses"/);
+  assert.match(admin, /The county may remove parking at two beach accesses\.<\/textarea>/);
+  assert.match(admin, /Hide from board/);
+});
+
+test("admin sees support counts, voters, and can sort by support", async () => {
+  const { env } = await setup();
+  await accept(env);
+  await call(env, `/admin/issues/${PRIVATE}/board`, { who: "admin", method: "POST", form: { action: "show", board_title: "", board_summary: "", status: "action" } });
+  for (const who of ["ada", "bea"]) await call(env, `/hub/tourism/issues/${PRIVATE}/vote`, { who, method: "POST", form: {} });
+  await call(env, `/hub/tourism/issues/${ISSUE}/vote`, { who: "bea", method: "POST", form: {} });
+  const detail = await (await call(env, `/admin/issues/${PRIVATE}`, { who: "admin" })).text();
+  assert.match(detail, /Support: 2/);
+  assert.match(detail, /Ada Flagger · ada@example\.com/);
+  assert.match(detail, /Bea Voter · bea@example\.com/);
+  const list = await (await call(env, "/admin/issues?sort=votes", { who: "admin" })).text();
+  assert.match(list, /<th>Support<\/th>/);
+  assert.match(list, /<strong>Most support<\/strong>/);
+  assert.equal((list.match(/>On the board</g) || []).length, 2);
+  assert.ok(list.indexOf("Private draft issue") < list.indexOf("Beach access parking cut"));
+  const member = await (await call(env, "/hub/tourism/issues", { who: "bea" })).text();
+  assert.match(member, /Private draft issue/);
+  assert.match(member, /In progress/);
+  const blocked = await call(env, "/admin/issues", { who: "bea" });
+  assert.equal(blocked.status, 404);
+});
+
+test("admin can edit and hide a board issue", async () => {
+  const { env } = await setup();
+  await accept(env);
+  await call(env, `/admin/issues/${ISSUE}/board`, { who: "admin", method: "POST", form: { action: "save", board_title: "Beach parking", board_summary: "Updated.", status: "closed" } });
+  let html = await (await call(env, "/hub/tourism/issues", { who: "bea" })).text();
+  assert.match(html, /Beach parking/);
+  assert.match(html, /Resolved/);
+  await call(env, `/admin/issues/${ISSUE}/board`, { who: "admin", method: "POST", form: { action: "hide", board_title: "Beach parking", board_summary: "Updated.", status: "closed" } });
+  html = await (await call(env, "/hub/tourism/issues", { who: "bea" })).text();
+  assert.equal(html.includes("Beach parking"), false);
+  const vote = await call(env, `/hub/tourism/issues/${ISSUE}/vote`, { who: "bea", method: "POST", form: {} });
+  assert.equal(vote.status, 404);
+  const list = await (await call(env, "/admin/issues", { who: "admin" })).text();
+  assert.match(list, />Hidden</);
+});
+
+test("the board is off unless ISSUE_BOARD_NETWORKS lists the network", async () => {
+  const { env } = await setup("");
+  const board = await call(env, "/hub/tourism/issues", { who: "bea" });
+  assert.equal(board.status, 404);
+  const home = await (await call(env, "/hub/tourism", { who: "bea" })).text();
+  assert.equal(home.includes("/hub/tourism/issues"), false);
+  assert.match(home, />Flag a County Issue</);
+  const on = await setup("tourism");
+  const homeOn = await (await call(on.env, "/hub/tourism", { who: "bea" })).text();
+  assert.match(homeOn, /href="\/hub\/tourism\/issues"/);
+});
+
+test("deleting a member also clears their board votes, comments, and issues", async () => {
+  const { db, env } = await setup();
+  await accept(env);
+  await call(env, `/hub/tourism/issues/${ISSUE}/vote`, { who: "bea", method: "POST", form: {} });
+  await call(env, `/hub/tourism/issues/${ISSUE}/comment`, { who: "bea", method: "POST", form: { body: "SAMPLE note" } });
+  await call(env, `/hub/tourism/issues/${ISSUE}/vote`, { who: "ada", method: "POST", form: {} });
+  const bea = await call(env, `/admin/members/${BEA}/delete`, { who: "admin", method: "POST", form: { confirm_email: "bea@example.com" } });
+  assert.equal(bea.status, 303);
+  let row = await db.prepare("SELECT COUNT(*) AS n FROM issue_votes WHERE member_id = ?").bind(BEA).first();
+  assert.equal(row.n, 0);
+  row = await db.prepare("SELECT COUNT(*) AS n FROM issue_comments WHERE member_id = ?").bind(BEA).first();
+  assert.equal(row.n, 0);
+  const ada = await call(env, `/admin/members/${ADA}/delete`, { who: "admin", method: "POST", form: { confirm_email: "ada@example.com" } });
+  assert.equal(ada.status, 303);
+  row = await db.prepare("SELECT COUNT(*) AS n FROM flagged_issues WHERE member_id = ?").bind(ADA).first();
+  assert.equal(row.n, 0);
+});

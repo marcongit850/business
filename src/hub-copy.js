@@ -5,14 +5,14 @@ export const HERO_PHOTO = "/assets/hub-hero.jpg";
 export const HERO_LINE = "We're a brand new organization, working hard to reach our first 500 members. Thanks for being one of them.";
 
 export const ACTION_COPY = {
-  flagTitle: "Flag an Issue",
+  flagTitle: "Flag a County Issue",
   inviteTitle: "Invite others",
   inviteBody: "Know someone who belongs here? Send them our join page.",
   socialTitle: "Join us on social",
   socialBody: "Follow the conversation with other members.",
   appTitle: "Get the app",
   appBody: "Add the member hub to your home screen for one-tap access.",
-  flagLink: "Flag an issue",
+  flagLink: "Flag a county issue",
 };
 
 export const IDEA_COPY = {
