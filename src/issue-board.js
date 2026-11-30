@@ -1,7 +1,8 @@
 // Members' issue board. Flagged issues stay private until an admin
 // accepts one. Accepted issues show on the board for their network with a
-// short title, a brief description, and a status. Members can support an
-// issue once (and take it back) and send a private comment to the admins.
+// short title, a one-line summary, a description, the network's position,
+// and a status. Members can agree with the network's position once (and
+// take it back) and send a private comment to the admins.
 //
 // Privacy rules:
 // - Member queries never select member ids, names, emails, or counts.
@@ -14,13 +15,25 @@ import { cleanLine } from "./text.js";
 
 export const BOARD_TITLE = "Issues we're looking into";
 export const BOARD_TITLE_LIMIT = 120;
+export const BOARD_LINE_LIMIT = 140;
 export const BOARD_SUMMARY_LIMIT = 600;
+export const BOARD_LINE_PLACEHOLDER = "One line on what this issue is about";
 export const COMMENT_LIMIT = 2000;
 export const COMMENT_EMAIL_LIMIT = 10;
 export const COMMENT_IP_LIMIT = 30;
 
 // Statuses a member can see. New issues are never on the board.
 export const BOARD_STATUSES = ISSUE_STATUSES.filter((item) => item.id !== "new");
+
+export const BOARD_POSITIONS = [
+  { id: "support", label: "We support this" },
+  { id: "oppose", label: "We oppose this" },
+  { id: "reviewing", label: "Still reviewing" },
+];
+
+export function boardPositionLabel(id) {
+  return BOARD_POSITIONS.find((item) => item.id === id)?.label || "Still reviewing";
+}
 
 // Networks with the board turned on. Set ISSUE_BOARD_NETWORKS to a comma
 // list such as "tourism". Empty or missing means the board is off.
@@ -35,14 +48,19 @@ export function boardEnabled(env, network) {
   return boardNetworks(env).includes(network);
 }
 
-export function validateBoardEdit(input) {
+export function validateBoardEdit(input, { requireLine = false } = {}) {
   const title = cleanLine(input?.board_title);
+  const line = cleanLine(input?.board_line);
   const summary = String(input?.board_summary ?? "").replace(/\r\n/g, "\n").trim();
   const status = String(input?.status ?? "").trim();
+  const position = String(input?.board_position ?? "").trim() || "reviewing";
   if (title.length > BOARD_TITLE_LIMIT) return { error: `Keep the board title under ${BOARD_TITLE_LIMIT} characters.` };
+  if (line.length > BOARD_LINE_LIMIT) return { error: `Keep the one-line summary under ${BOARD_LINE_LIMIT} characters.` };
+  if (requireLine && !line) return { error: "Add a short one-line summary for members." };
   if (summary.length > BOARD_SUMMARY_LIMIT) return { error: `Keep the description under ${BOARD_SUMMARY_LIMIT} characters.` };
   if (status && !BOARD_STATUSES.some((item) => item.id === status)) return { error: "Choose a board status." };
-  return { value: { board_title: title, board_summary: summary, status } };
+  if (!BOARD_POSITIONS.some((item) => item.id === position)) return { error: "Choose the network position." };
+  return { value: { board_title: title, board_line: line, board_summary: summary, board_position: position, status } };
 }
 
 export function validateComment(body) {
@@ -57,7 +75,9 @@ export async function listBoardIssues(db, network, memberId) {
   const result = await db.prepare(
     `SELECT i.id,
         COALESCE(NULLIF(i.board_title, ''), i.title) AS title,
+        i.board_line AS line,
         i.board_summary AS summary,
+        i.board_position AS position,
         i.status,
         i.accepted_at,
         EXISTS (SELECT 1 FROM issue_votes v WHERE v.issue_id = i.id AND v.member_id = ?) AS voted
@@ -68,7 +88,9 @@ export async function listBoardIssues(db, network, memberId) {
   return (result.results || []).map((row) => ({
     id: row.id,
     title: row.title,
+    line: row.line || "",
     summary: row.summary || "",
+    position: row.position || "reviewing",
     status: row.status,
     voted: Number(row.voted) === 1,
   }));
@@ -107,7 +129,7 @@ export async function addComment(db, { issueId, network, memberId, body, now, id
 // Admin only.
 export async function issueBoardAdmin(db, issueId) {
   const fields = await db.prepare(
-    "SELECT board_visible, board_title, board_summary, accepted_at FROM flagged_issues WHERE id = ?",
+    "SELECT board_visible, board_title, board_line, board_summary, board_position, accepted_at FROM flagged_issues WHERE id = ?",
   ).bind(issueId).first();
   const voters = await db.prepare(
     `SELECT v.created_at, m.email, COALESCE(NULLIF(p.name, ''), NULLIF(m.name, ''), m.email) AS display_name
@@ -127,7 +149,7 @@ export async function issueBoardAdmin(db, issueId) {
   ).bind(issueId).all();
   const voterRows = voters.results || [];
   return {
-    fields: fields || { board_visible: 0, board_title: "", board_summary: "", accepted_at: null },
+    fields: fields || { board_visible: 0, board_title: "", board_line: "", board_summary: "", board_position: "reviewing", accepted_at: null },
     votes: voterRows.length,
     voters: voterRows,
     comments: comments.results || [],
@@ -135,11 +157,12 @@ export async function issueBoardAdmin(db, issueId) {
 }
 
 export async function updateBoard(db, issueId, action, input, now) {
-  const parsed = validateBoardEdit(input);
-  if (parsed.error) return { ok: false, error: parsed.error };
   const current = await db.prepare("SELECT id, status, board_visible, accepted_at FROM flagged_issues WHERE id = ?").bind(issueId).first();
   if (!current) return { ok: false, error: "That issue is not available." };
-  const { board_title: title, board_summary: summary } = parsed.value;
+  const willShow = action === "show" || (action === "save" && Number(current.board_visible) === 1);
+  const parsed = validateBoardEdit(input, { requireLine: willShow });
+  if (parsed.error) return { ok: false, error: parsed.error };
+  const { board_title: title, board_line: line, board_summary: summary, board_position: position } = parsed.value;
   let status = parsed.value.status || current.status;
   let visible = Number(current.board_visible) === 1 ? 1 : 0;
   let acceptedAt = current.accepted_at || null;
@@ -155,9 +178,9 @@ export async function updateBoard(db, issueId, action, input, now) {
     return { ok: false, error: "Choose what to do." };
   }
   await db.prepare(
-    `UPDATE flagged_issues SET board_title = ?, board_summary = ?, status = ?, board_visible = ?, accepted_at = ?, updated_at = ?
+    `UPDATE flagged_issues SET board_title = ?, board_line = ?, board_summary = ?, board_position = ?, status = ?, board_visible = ?, accepted_at = ?, updated_at = ?
      WHERE id = ?`,
-  ).bind(title, summary, status, visible, acceptedAt, now, issueId).run();
+  ).bind(title, line, summary, position, status, visible, acceptedAt, now, issueId).run();
   return { ok: true, visible: visible === 1 };
 }
 

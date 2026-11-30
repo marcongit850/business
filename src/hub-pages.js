@@ -5,11 +5,12 @@ import { emailHref, facebookHref, inviteShare, linkedinHref, smsHref, xHref } fr
 import { actionEarnText, emptyPoints, POINT_VALUES, POINTS_EARN, pointsBreakdown } from "./points.js";
 import { IDEA_BODY_LIMIT, ideaStatusLabel } from "./ideas.js";
 import { ISSUE_STATUSES, issueStatusLabel } from "./issues.js";
-import { BOARD_STATUSES, BOARD_SUMMARY_LIMIT, BOARD_TITLE, BOARD_TITLE_LIMIT, COMMENT_LIMIT } from "./issue-board.js";
+import { BOARD_LINE_LIMIT, BOARD_LINE_PLACEHOLDER, BOARD_POSITIONS, BOARD_STATUSES, BOARD_SUMMARY_LIMIT, BOARD_TITLE, BOARD_TITLE_LIMIT, COMMENT_LIMIT, boardPositionLabel } from "./issue-board.js";
 import { NETWORK_IDS, networkById, networkList } from "./networks.js";
 import { PWA_SHORT_NAMES, pwaAppleTouchPath, pwaManifestPath } from "./pwa.js";
 import { escapeHtml, externalUrl, formatLoginWhen, formatWhen, isEmail, networkLabel, phoneDisplay, phoneHref, renderMarkdown, safeUrl } from "./text.js";
 import { JOIN_ANSWER_KEYS, JOIN_ANSWER_LABELS } from "./join-questions.js";
+import { alsoMembershipLinks, hubAsset, networkLoginHref, redirectTourismDomain } from "./hosts.js";
 
 const CSS = `
 .hub-main { padding: 42px 0 88px; }
@@ -188,13 +189,14 @@ a.flag-button, button.flag-button {
 }
 `;
 
-function alsoLine(also) {
-  const links = NETWORK_IDS.filter((id) => (also || []).includes(id)).map((id) => networkById(id)).map((network) => `<a href="/hub/${network.id}">${escapeHtml(network.name)}</a>`);
+function alsoLine(also, env) {
+  const links = alsoMembershipLinks(also, env).map((item) => `<a href="${escapeHtml(item.href)}">${escapeHtml(item.name)}</a>`);
   if (!links.length) return "";
-  const sentence = links.length === 1
-    ? `Also a member of ${links[0]}`
-    : `Also a member of ${links.slice(0, -1).join(", ")} and ${links[links.length - 1]}`;
-  return `<p class="also-member">${sentence}.</p>`;
+  const list = links.length === 1 ? links[0] : `${links.slice(0, -1).join(", ")} and ${links[links.length - 1]}`;
+  const hint = links.length === 1
+    ? "Sign in on that site to open its hub."
+    : "Sign in on each site to open that hub.";
+  return `<p class="also-member">You also belong to ${list}. ${hint}</p>`;
 }
 
 function networkFooter(brand) {
@@ -212,7 +214,7 @@ function pwaHead(brand) {
   <link rel="apple-touch-icon" href="${pwaAppleTouchPath(brand.id)}">`;
 }
 
-function shell({ title, body, session, admin, network, also, header, mainClass = "", bare = false }) {
+function shell({ title, body, session, admin, network, also, header, mainClass = "", bare = false, env }) {
   const brand = network ? networkById(network) : null;
   const mode = header || (brand ? "network" : admin ? "admin" : "plain");
   const adminLinks = admin ? `<a href="/admin">Applications</a><a href="/admin/issues">Flagged issues</a><a href="/admin/ideas">Ideas</a><a href="/admin/members">Members</a><a href="/admin/content">Content</a>` : "";
@@ -226,7 +228,7 @@ function shell({ title, body, session, admin, network, also, header, mainClass =
     const href = session ? `/hub/${brand.id}` : brand.site;
     const label = session ? `${brand.name} hub` : `${brand.name} home`;
     brandHtml = `<a class="brand" href="${escapeHtml(href)}" aria-label="${escapeHtml(label)}">
-        <img class="${brand.mark}" src="${brand.logo}" alt="" width="42" height="42">
+        <img class="${brand.mark}" src="${hubAsset(brand.logo)}" alt="" width="42" height="42">
         <div class="brand-name"><span>${escapeHtml(brand.kicker)}</span>${escapeHtml(brand.title)}</div>
       </a>`;
     const signOut = session
@@ -237,7 +239,7 @@ function shell({ title, body, session, admin, network, also, header, mainClass =
       : "";
   } else if (mode === "admin") {
     brandHtml = `<a class="brand" href="/" aria-label="Walton County Business Leaders home">
-        <img src="/walton-county-business-leaders-logo.png" alt="" width="42" height="42">
+        <img src="${hubAsset("/walton-county-business-leaders-logo.png")}" alt="" width="42" height="42">
         <div class="brand-name"><span>Walton County</span>Business Leaders</div>
       </a>`;
     links = session
@@ -250,7 +252,7 @@ function shell({ title, body, session, admin, network, also, header, mainClass =
     links = session ? `${adminLinks}${logout}` : `<a href="/login">Login</a>`;
   }
   const accent = brand ? ` style="--accent:${brand.accent}" data-network="${brand.id}"` : "";
-  const switchLine = mode === "network" ? alsoLine(also) : "";
+  const switchLine = mode === "network" ? alsoLine(also, env) : "";
   const main = bare
     ? body
     : `<main id="content" class="container hub-main${mainClass ? ` ${mainClass}` : ""}">${body}${mode === "network" ? networkFooter(brand) : ""}</main>`;
@@ -262,9 +264,9 @@ function shell({ title, body, session, admin, network, also, header, mainClass =
   <title>${escapeHtml(title)}</title>
   <meta name="robots" content="noindex, nofollow">
   <meta name="theme-color" content="#f6f3ec">
-  <link rel="icon" href="/favicon.png" type="image/png">
+  <link rel="icon" href="${hubAsset("/favicon.png")}" type="image/png">
   ${pwaHead(brand)}
-  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="${hubAsset("/styles.css")}">
   <style>${CSS}${HUB_HOME_CSS}</style>
 </head>
 <body${accent}>
@@ -281,15 +283,19 @@ function shell({ title, body, session, admin, network, also, header, mainClass =
 </html>`;
 }
 
-export function renderLogin({ network = "", notice = "", next = "" } = {}) {
+export function renderLogin({ network = "", notice = "", next = "", env } = {}) {
   const brand = network ? networkById(network) : null;
   const note = notice ? `<p class="login-notice" role="status">${escapeHtml(notice)}</p>` : "";
   if (!brand) {
     const choices = networkList().map((item) => {
-      const href = next ? `/login/${item.id}?next=${encodeURIComponent(next)}` : `/login/${item.id}`;
-      return `<a class="login-choice" href="${href}"><img class="${item.mark}" src="${item.logo}" alt="" width="42" height="42"><span>${escapeHtml(item.name)}</span></a>`;
+      let href = `/login/${item.id}`;
+      if (item.id === "tourism" && redirectTourismDomain(env)) href = networkLoginHref("tourism", env);
+      else if (next) href = `/login/${item.id}?next=${encodeURIComponent(next)}`;
+      const logo = hubAsset(item.logo);
+      return `<a class="login-choice" href="${escapeHtml(href)}"><img class="${item.mark}" src="${logo}" alt="" width="42" height="42"><span>${escapeHtml(item.name)}</span></a>`;
     }).join("");
     return shell({
+    env,
       title: "Sign in",
       header: "signin",
       body: `<p class="eyebrow">Members</p><h1>Sign in</h1>
@@ -300,6 +306,7 @@ export function renderLogin({ network = "", notice = "", next = "" } = {}) {
   }
   const nextField = next ? `<input type="hidden" name="next" value="${escapeHtml(next)}">` : "";
   return shell({
+    env,
     title: `Sign in · ${brand.name}`,
     network: brand.id,
     body: `<p class="eyebrow">Members</p><h1>Sign in</h1>
@@ -655,10 +662,11 @@ function memberFooter(brand) {
   </footer>`;
 }
 
-export function renderWelcome({ session, admin, network, also = [] }) {
+export function renderWelcome({ session, admin, network, also = [], env } = {}) {
   const brand = networkById(network);
   const name = brand?.name || networkLabel(network);
   return shell({
+    env,
     title: `Welcome from ${name}`,
     session,
     admin,
@@ -668,7 +676,7 @@ export function renderWelcome({ session, admin, network, also = [] }) {
   });
 }
 
-export function renderNetworkHub({ session, admin, network, top = [], resources = [], stories = [], posts, also = [], issues = [], flagged = false, idea = false, ideaMessage = "", ideaDraft = "", profile = {}, referralCode = "", points = null, board = false }) {
+export function renderNetworkHub({ session, admin, network, top = [], resources = [], stories = [], posts, also = [], issues = [], flagged = false, idea = false, ideaMessage = "", ideaDraft = "", profile = {}, referralCode = "", points = null, board = false, env } = {}) {
   const brand = networkById(network);
   const name = brand?.name || networkLabel(network);
   const source = Array.isArray(posts) ? posts : [...top, ...resources, ...stories];
@@ -677,6 +685,7 @@ export function renderNetworkHub({ session, admin, network, top = [], resources 
   const priorities = prioritySection(network);
   const latest = latestSection(network, visible);
   return shell({
+    env,
     title: `${name} hub`,
     session,
     admin,
@@ -685,7 +694,7 @@ export function renderNetworkHub({ session, admin, network, top = [], resources 
     bare: true,
     body: `<div class="member-home" id="content">
       <section class="hub-hero">
-        <div class="hub-hero-photo" style="background-image:url('${HERO_PHOTO}')" role="img" aria-label="South Walton shoreline at sunset"></div>
+        <div class="hub-hero-photo" style="background-image:url('${hubAsset(HERO_PHOTO)}')" role="img" aria-label="South Walton shoreline at sunset"></div>
         <div class="hub-hero-overlay"></div>
         <div class="container hub-hero-inner">
           <div class="hub-hero-copy">
@@ -730,10 +739,11 @@ export function renderNetworkHub({ session, admin, network, top = [], resources 
   });
 }
 
-export function renderMemberItem({ session, admin, item, also = [], network }) {
+export function renderMemberItem({ session, admin, item, also = [], network, env } = {}) {
   const shown = network || item.network;
   const name = networkById(shown)?.name || networkById(item.network)?.name || "";
   return shell({
+    env,
     title: name ? `${item.title} · ${name}` : item.title,
     session,
     admin,
@@ -743,7 +753,7 @@ export function renderMemberItem({ session, admin, item, also = [], network }) {
   });
 }
 
-export function renderProfile({ session, admin, profile, fields, message, network, also = [] }) {
+export function renderProfile({ session, admin, profile, fields, message, network, also = [], env } = {}) {
   const rows = fields.map((field, index) => `<div class="field-row">
     <input type="hidden" name="field_id" value="${escapeHtml(field.id)}">
     <label>Label <input name="field_label" maxlength="60" value="${escapeHtml(field.label)}"></label>
@@ -760,6 +770,7 @@ export function renderProfile({ session, admin, profile, fields, message, networ
   const brand = network ? networkById(network) : null;
   const action = brand ? `/hub/${brand.id}/profile` : "/hub/profile";
   return shell({
+    env,
     title: brand ? `Your profile · ${brand.name}` : "Your profile",
     session,
     admin,
@@ -959,7 +970,7 @@ function bulkApproveScript() {
 </script>`;
 }
 
-export function renderApplications({ session, network, status, rows, mailerNote, message = "" }) {
+export function renderApplications({ session, network, status, rows, mailerNote, message = "", env } = {}) {
   const option = (value, current, label) => `<option value="${value}"${value === current ? " selected" : ""}>${label}</option>`;
   const pending = rows.some((row) => row.status === "pending");
   const bodyRows = rows.length
@@ -973,6 +984,7 @@ export function renderApplications({ session, network, status, rows, mailerNote,
     : `<tr><td colspan="5">No applications match these filters.</td></tr>`;
   const selectAll = `<label class="row-select"><input type="checkbox" data-select-pending${pending ? "" : " disabled"}><span class="select-all-label clip-label">Select all pending</span></label>`;
   return shell({
+    env,
     title: "Applications · Walton County Business Leaders",
     session,
     admin: true,
@@ -1006,10 +1018,10 @@ export function renderApplications({ session, network, status, rows, mailerNote,
   });
 }
 
-function networkChecks(applied, memberNetworks = []) {
+function networkChecks(applied, memberNetworks = [], lockApplied = true) {
   const member = new Set(memberNetworks || []);
   return networkList().map((item) => {
-    const locked = item.id === applied;
+    const locked = lockApplied && item.id === applied;
     const isMember = member.has(item.id);
     const box = locked
       ? `<input type="checkbox" name="networks" value="${item.id}" checked disabled><input type="hidden" name="networks" value="${item.id}">`
@@ -1021,7 +1033,7 @@ function networkChecks(applied, memberNetworks = []) {
   }).join("");
 }
 
-export function renderApplicationDetail({ session, application, fields, notes = [], message, noteDraft = "", notesReady = true, memberNetworks = [], logins = {}, referrerName = "" }) {
+export function renderApplicationDetail({ session, application, fields, notes = [], message, noteDraft = "", notesReady = true, memberNetworks = [], logins = {}, referrerName = "", env } = {}) {
   const applied = networkById(application.network);
   const actions = `<form method="post" action="/admin/applications/${escapeHtml(application.id)}/approve">
       <input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}">
@@ -1047,6 +1059,7 @@ export function renderApplicationDetail({ session, application, fields, notes = 
     ? `<p class="meta">Reviewed ${escapeHtml(formatWhen(application.reviewed_at))}${application.reviewed_by ? ` by ${escapeHtml(application.reviewed_by)}` : ""}</p>`
     : "";
   return shell({
+    env,
     title: `${application.name} · Application`,
     session,
     admin: true,
@@ -1098,7 +1111,7 @@ function memberCountLabel(count) {
   return count === 1 ? "1 member" : `${count} members`;
 }
 
-export function renderMembers({ session, rows, sort = "name", network = "", message = "" }) {
+export function renderMembers({ session, rows, sort = "name", network = "", message = "", env } = {}) {
   const option = (value, current, label) => `<option value="${value}"${value === current ? " selected" : ""}>${label}</option>`;
   const bodyRows = rows.length
     ? rows.map((row) => `<tr>
@@ -1111,6 +1124,7 @@ export function renderMembers({ session, rows, sort = "name", network = "", mess
     : `<tr><td colspan="5">${network ? "No approved members in this network." : "No approved members yet."}</td></tr>`;
   const sortField = sort === "name" ? "" : `<input type="hidden" name="sort" value="${escapeHtml(sort)}">`;
   return shell({
+    env,
     title: "Members · Walton County Business Leaders",
     session,
     admin: true,
@@ -1228,7 +1242,7 @@ function profileEditor({ action, session, profile, fields }) {
   </form>`;
 }
 
-export function renderMemberDetail({ session, member, profile, fields, applications, notes, applicationNotes = [], message, logins = {}, points = null }) {
+export function renderMemberDetail({ session, member, profile, fields, applications, notes, applicationNotes = [], message, logins = {}, points = null, env } = {}) {
   const filled = [];
   const missing = [];
   for (const [key, label] of PROFILE_ROWS) {
@@ -1259,6 +1273,7 @@ export function renderMemberDetail({ session, member, profile, fields, applicati
     ? ""
     : `<a class="button danger" href="/admin/members/${escapeHtml(member.id)}/delete">Delete member</a>`;
   return shell({
+    env,
     title: `${member.display_name} · Member`,
     session,
     admin: true,
@@ -1276,6 +1291,15 @@ export function renderMemberDetail({ session, member, profile, fields, applicati
         <a class="button" href="/admin/members/${escapeHtml(member.id)}/edit">Edit profile</a>
         ${remove}
       </div>
+      <form class="stack" method="post" action="/admin/members/${escapeHtml(member.id)}/networks">
+        <input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}">
+        <fieldset class="check-list">
+          <legend>Networks</legend>
+          <p class="meta">Check every network this person should belong to. Unchecking a network removes it.</p>
+          ${networkChecks("", member.networks || [], false)}
+        </fieldset>
+        <button class="button" type="submit">Save networks</button>
+      </form>
       <h2>Profile</h2>
       <section class="card">${kvGrid(filled)}${missingLine}</section>
       ${custom}
@@ -1291,8 +1315,9 @@ export function renderMemberDetail({ session, member, profile, fields, applicati
   });
 }
 
-export function renderMemberEdit({ session, member, profile, fields, message }) {
+export function renderMemberEdit({ session, member, profile, fields, message, env } = {}) {
   return shell({
+    env,
     title: `Edit profile · ${member.display_name}`,
     session,
     admin: true,
@@ -1312,8 +1337,9 @@ export function renderMemberEdit({ session, member, profile, fields, message }) 
   });
 }
 
-export function renderMemberDelete({ session, member, message }) {
+export function renderMemberDelete({ session, member, message, env } = {}) {
   return shell({
+    env,
     title: `Delete member · ${member.display_name}`,
     session,
     admin: true,
@@ -1331,7 +1357,7 @@ export function renderMemberDelete({ session, member, message }) {
   });
 }
 
-export function renderContentList({ session, network, status, rows }) {
+export function renderContentList({ session, network, status, rows, env } = {}) {
   const option = (value, current, label) => `<option value="${value}"${value === current ? " selected" : ""}>${label}</option>`;
   const bodyRows = rows.length
     ? rows.map((row) => `<tr>
@@ -1344,6 +1370,7 @@ export function renderContentList({ session, network, status, rows }) {
       </tr>`).join("")
     : `<tr><td colspan="6">No items match these filters.</td></tr>`;
   return shell({
+    env,
     title: "Content · Walton County Business Leaders",
     session,
     admin: true,
@@ -1367,7 +1394,7 @@ export function renderContentList({ session, network, status, rows }) {
   });
 }
 
-export function renderContentEditor({ session, item, message }) {
+export function renderContentEditor({ session, item, message, env } = {}) {
   const isNew = !item.id;
   const action = isNew ? "/admin/content" : `/admin/content/${item.id}`;
   const option = (value, current, label) => `<option value="${value}"${value === current ? " selected" : ""}>${label}</option>`;
@@ -1390,6 +1417,7 @@ export function renderContentEditor({ session, item, message }) {
         <form method="post" action="/admin/content/${escapeHtml(item.id)}/delete"><input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}"><button class="button secondary" type="submit">Delete</button></form>
       </div>`;
   return shell({
+    env,
     title: isNew ? "New draft · Walton County Business Leaders" : `${item.title} · Edit`,
     session,
     admin: true,
@@ -1430,11 +1458,12 @@ export function renderContentEditor({ session, item, message }) {
   });
 }
 
-export function renderPreview({ session, item }) {
+export function renderPreview({ session, item, env } = {}) {
   const banner = item.status === "published"
     ? "Admin preview. Members of this network can see this published item."
     : "Admin preview. Members cannot see this draft.";
   return shell({
+    env,
     title: `Preview · ${item.title}`,
     session,
     admin: true,
@@ -1447,11 +1476,12 @@ function issueField(label, value) {
   return `<div class="response-item"><dt>${escapeHtml(label)}</dt><dd>${text ? escapeHtml(text) : `<span class="response-empty">Not provided</span>`}</dd></div>`;
 }
 
-export function renderFlagForm({ session, admin, network, also = [], draft = {}, message = "" }) {
+export function renderFlagForm({ session, admin, network, also = [], draft = {}, message = "", env } = {}) {
   const brand = networkById(network);
   const name = brand?.name || networkLabel(network);
   const checked = draft.contact_ok ? " checked" : "";
   return shell({
+    env,
     title: `${ACTION_COPY.flagTitle} · ${name}`,
     session,
     admin,
@@ -1478,7 +1508,7 @@ export function renderFlagForm({ session, admin, network, also = [], draft = {},
   });
 }
 
-export function renderMemberIdeas({ session, rows, message = "" }) {
+export function renderMemberIdeas({ session, rows, message = "", env } = {}) {
   const bodyRows = rows.length
     ? rows.map((row) => `<tr id="idea-${escapeHtml(row.id)}">
         <td><span class="pill">${escapeHtml(networkLabel(row.network))}</span></td>
@@ -1494,6 +1524,7 @@ export function renderMemberIdeas({ session, rows, message = "" }) {
       </tr>`).join("")
     : `<tr><td colspan="5">No ideas yet.</td></tr>`;
   return shell({
+    env,
     title: "Ideas · Walton County Business Leaders",
     session,
     admin: true,
@@ -1504,7 +1535,7 @@ export function renderMemberIdeas({ session, rows, message = "" }) {
   });
 }
 
-export function renderFlaggedIssues({ session, rows, counts = null, sort = "" }) {
+export function renderFlaggedIssues({ session, rows, counts = null, sort = "", env } = {}) {
   const board = counts instanceof Map;
   const stat = (row) => (board ? counts.get(row.id) || { votes: 0, comments: 0, board_visible: 0 } : null);
   const sorted = board && sort === "votes"
@@ -1528,22 +1559,23 @@ export function renderFlaggedIssues({ session, rows, counts = null, sort = "" })
       </tr>`;
     }).join("")
     : `<tr><td colspan="${cols}">No flagged issues yet.</td></tr>`;
-  const extraHead = board ? `<th>Board</th><th>Support</th><th>Comments</th>` : "";
+  const extraHead = board ? `<th>Board</th><th>Agreed</th><th>Comments</th>` : "";
   const sortLine = board
-    ? `<p class="meta">Sort: ${sort === "votes" ? `<a class="text-link" href="/admin/issues">Newest first</a> · <strong>Most support</strong>` : `<strong>Newest first</strong> · <a class="text-link" href="/admin/issues?sort=votes">Most support</a>`}</p>`
+    ? `<p class="meta">Sort: ${sort === "votes" ? `<a class="text-link" href="/admin/issues">Newest first</a> · <strong>Most agreement</strong>` : `<strong>Newest first</strong> · <a class="text-link" href="/admin/issues?sort=votes">Most agreement</a>`}</p>`
     : "";
   return shell({
+    env,
     title: "Flagged issues · Walton County Business Leaders",
     session,
     admin: true,
     body: `<p class="eyebrow">Admin</p><h1>Flagged issues</h1>
-      <p class="lede">Issues members sent from their network hub.${board ? " Support counts and comments are admin only." : ""}</p>
+      <p class="lede">Issues members sent from their network hub.${board ? " Agreement counts and comments are admin only." : ""}</p>
       ${sortLine}
       <table class="hub-table"><thead><tr><th>Network</th><th>Member</th><th>Title</th><th>Date</th><th>Status</th>${extraHead}</tr></thead><tbody>${bodyRows}</tbody></table>`,
   });
 }
 
-export function renderFlaggedIssue({ session, issue, files = [], message = "", board = null }) {
+export function renderFlaggedIssue({ session, issue, files = [], message = "", board = null, env } = {}) {
   const options = ISSUE_STATUSES.map((item) => `<option value="${item.id}"${item.id === issue.status ? " selected" : ""}>${item.label}</option>`).join("");
   const fileList = files.length
     ? `<ul>${files.map((file) => `<li><a class="text-link" href="/admin/issues/${escapeHtml(issue.id)}/files/${escapeHtml(file.id)}">${escapeHtml(file.filename)}</a></li>`).join("")}</ul>`
@@ -1553,6 +1585,7 @@ export function renderFlaggedIssue({ session, issue, files = [], message = "", b
     ? `<a class="text-link" href="${escapeHtml(link)}" target="_blank" rel="noopener">${escapeHtml(issue.link_url)}</a>`
     : `<span class="response-empty">Not provided</span>`;
   return shell({
+    env,
     title: `${issue.title} · Flagged issue`,
     session,
     admin: true,
@@ -1582,8 +1615,9 @@ export function renderFlaggedIssue({ session, issue, files = [], message = "", b
   });
 }
 
-export function renderMessage({ title, message, session, admin, network, also }) {
+export function renderMessage({ title, message, session, admin, network, also, env } = {}) {
   return shell({
+    env,
     title,
     session,
     admin,
@@ -1593,8 +1627,9 @@ export function renderMessage({ title, message, session, admin, network, also })
   });
 }
 
-export function renderUnavailable(message) {
+export function renderUnavailable(message, env) {
   return shell({
+    env,
     title: "Not ready",
     header: "plain",
     body: `<p class="eyebrow">Members</p><h1>Not ready yet</h1><p>${escapeHtml(message)}</p>`,
@@ -1612,6 +1647,12 @@ const BOARD_CSS = `
   main.board-page .board-item p { font-size: 20px; margin: 0 0 16px; line-height: 1.55; }
   main.board-page .board-status { display: inline-block; font-size: 17px; font-weight: 700; letter-spacing: 0.01em; padding: 6px 16px; border-radius: 999px; background: #eef2f8; color: #001840; }
   main.board-page .board-status.closed { background: #e7f4ea; color: #1d5a2c; }
+  main.board-page .board-position { display: inline-block; font-size: 18px; font-weight: 800; letter-spacing: 0.01em; padding: 8px 16px; border-radius: 10px; margin: 0 8px 8px 0; }
+  main.board-page .board-position.support { background: #e7f4ea; color: #1d5a2c; }
+  main.board-page .board-position.oppose { background: #fdecea; color: #8a1f11; }
+  main.board-page .board-position.reviewing { background: #fff4d6; color: #6a4b00; }
+  main.board-page .board-line { font-size: 22px; font-weight: 700; margin: 0 0 12px; line-height: 1.35; }
+  main.board-page .board-item h2 { margin-bottom: 8px; }
   .board-actions { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; margin-top: 8px; }
   .board-actions form { margin: 0; }
   main.board-page .button, main.board-page summary.button { font-size: 19px; font-weight: 700; letter-spacing: 0; text-transform: none; min-height: 60px; padding: 16px 26px; border-radius: 12px; cursor: pointer; line-height: 1.2; }
@@ -1636,20 +1677,23 @@ const BOARD_STATUS_CLASS = { looking: "looking", action: "progress", closed: "cl
 export function boardTeaser(network) {
   return `<section class="board-teaser" aria-labelledby="board-teaser-title">
     <h2 id="board-teaser-title">${escapeHtml(BOARD_TITLE)}</h2>
-    <p>See the county issues members raised that we are working on. Tap "I support this" on the ones that matter to you, or send the admin a private comment.</p>
+    <p>See the county issues members raised that we are working on. Each one shows our position. Tap "I agree with our position" when you agree, or send the admin a private comment.</p>
     <a class="button" href="/hub/${escapeHtml(network)}/issues">See the issues</a>
   </section>`;
 }
 
 function boardItem(network, session, issue, commentOpen, commentDraft, commentError) {
   const statusClass = BOARD_STATUS_CLASS[issue.status] || "looking";
-  const voteLabel = issue.voted ? "You support this. Tap to undo." : "I support this";
-  const voteNote = issue.voted ? `<span class="board-voted-note">Thanks, your support is counted.</span>` : "";
+  const position = issue.position || "reviewing";
+  const voteLabel = issue.voted ? "You agree with our position. Tap to undo." : "I agree with our position";
+  const voteNote = issue.voted ? `<span class="board-voted-note">Thanks, you agree with our position.</span>` : "";
   const open = commentOpen ? " open" : "";
   const error = commentError ? `<p class="notice" role="alert">${escapeHtml(commentError)}</p>` : "";
   return `<li class="board-item" id="issue-${escapeHtml(issue.id)}">
+    <span class="board-position ${escapeHtml(position)}">Our position: ${escapeHtml(boardPositionLabel(position))}</span>
     <span class="board-status ${statusClass}">${escapeHtml(issueStatusLabel(issue.status))}</span>
     <h2>${escapeHtml(issue.title)}</h2>
+    ${issue.line ? `<p class="board-line">${escapeHtml(issue.line)}</p>` : ""}
     ${issue.summary ? `<p class="issue-body">${escapeHtml(issue.summary)}</p>` : ""}
     <div class="board-actions">
       <form method="post" action="/hub/${escapeHtml(network)}/issues/${escapeHtml(issue.id)}/vote">
@@ -1672,13 +1716,14 @@ function boardItem(network, session, issue, commentOpen, commentDraft, commentEr
   </li>`;
 }
 
-export function renderIssueBoard({ session, admin, network, also = [], issues = [], message = "", commentFor = "", commentDraft = "", commentError = "" }) {
+export function renderIssueBoard({ session, admin, network, also = [], issues = [], message = "", commentFor = "", commentDraft = "", commentError = "", env } = {}) {
   const brand = networkById(network);
   const name = brand?.name || networkLabel(network);
   const list = issues.length
     ? `<ul class="board-list">${issues.map((issue) => boardItem(network, session, issue, issue.id === commentFor, issue.id === commentFor ? commentDraft : "", issue.id === commentFor ? commentError : "")).join("")}</ul>`
     : `<p class="board-empty">Nothing is on the board yet. When the admin accepts a flagged county issue, it shows up here.</p>`;
   return shell({
+    env,
     title: `${BOARD_TITLE} · ${name}`,
     session,
     admin,
@@ -1688,7 +1733,7 @@ export function renderIssueBoard({ session, admin, network, also = [], issues = 
     body: `<style>${BOARD_CSS}</style>
       <p class="eyebrow">${escapeHtml(name)}</p>
       <h1>${escapeHtml(BOARD_TITLE)}</h1>
-      <p class="lede">These are county issues members flagged that we are looking into. Tap "I support this" on any issue that matters to you. You can also send the admin a private comment. Names are never shown here.</p>
+      <p class="lede">These are county issues members flagged that we are looking into. Each issue shows our position: we support it, we oppose it, or we are still reviewing it. Tap "I agree with our position" when you agree. You can also send the admin a private comment. Names are never shown here.</p>
       ${notice(message)}
       ${list}
       <p style="margin-top:32px"><a class="button secondary" href="/hub/${escapeHtml(network)}/flag">${escapeHtml(ACTION_COPY.flagTitle)}</a> <a class="text-link" href="/hub/${escapeHtml(network)}" style="margin-left:14px">Back to the hub</a></p>`,
@@ -1698,12 +1743,15 @@ export function renderIssueBoard({ session, admin, network, also = [], issues = 
 export function renderBoardAdminPanel({ session, issue, board }) {
   const visible = Number(issue.board_visible) === 1;
   const options = BOARD_STATUSES.map((item) => `<option value="${item.id}"${item.id === issue.status ? " selected" : ""}>${item.label}</option>`).join("");
+  const position = issue.board_position || "reviewing";
+  const positions = BOARD_POSITIONS.map((item) => `<label style="display:block;margin:8px 0;font-weight:700"><input type="radio" name="board_position" value="${item.id}"${item.id === position ? " checked" : ""}> ${escapeHtml(item.label)}</label>`).join("");
+  const descriptionValue = String(issue.board_summary || "").trim() || (issue.accepted_at ? "" : String(issue.body || ""));
   const stateLine = visible
     ? `<span class="pill">On the board</span>`
     : issue.accepted_at ? `<span class="pill">Hidden from the board</span>` : `<span class="pill">Private, not on the board</span>`;
   const voters = board.voters.length
     ? `<ul>${board.voters.map((row) => `<li>${escapeHtml(row.display_name || "")} · ${escapeHtml(row.email || "")} <span class="meta">${escapeHtml(formatWhen(row.created_at))} CT</span></li>`).join("")}</ul>`
-    : `<p>No support yet.</p>`;
+    : `<p>No one has agreed yet.</p>`;
   const comments = board.comments.length
     ? `<ul class="admin-comments">${board.comments.map((row) => `<li><p class="meta">${escapeHtml(row.display_name || "")} · ${escapeHtml(row.email || "")} · ${escapeHtml(formatWhen(row.created_at))} CT</p><p class="issue-body">${escapeHtml(row.body || "")}</p></li>`).join("")}</ul>`
     : `<p>No private comments yet.</p>`;
@@ -1714,17 +1762,25 @@ export function renderBoardAdminPanel({ session, issue, board }) {
        <button class="button secondary" type="submit" name="action" value="save">Save without showing</button>`;
   return `<section class="admin-board" id="board">
       <h2>Members' board</h2>
-      <p class="app-pills">${stateLine}<span class="pill">Support: ${board.votes}</span><span class="pill">Private comments: ${board.comments.length}</span></p>
-      <p class="meta">Members see only the board title, the description, and the status. They never see names or the support count.</p>
+      <p class="app-pills">${stateLine}<span class="pill">Agreed: ${board.votes}</span><span class="pill">Private comments: ${board.comments.length}</span></p>
+      <p class="meta">Members see the board title, the one-line summary, the description, our position, and the status. They never see names or the agreement count.</p>
       <form class="stack" method="post" action="/admin/issues/${escapeHtml(issue.id)}/board">
         <input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}">
         <label>Board title<input name="board_title" maxlength="${BOARD_TITLE_LIMIT}" value="${escapeHtml(issue.board_title || "")}" placeholder="${escapeHtml(issue.title || "")}"></label>
         <p class="meta">Leave blank to use the member's title.</p>
-        <label>Brief description for members<textarea name="board_summary" maxlength="${BOARD_SUMMARY_LIMIT}">${escapeHtml(issue.board_summary || "")}</textarea></label>
+        <label>Short summary for members<input name="board_line" maxlength="${BOARD_LINE_LIMIT}" value="${escapeHtml(issue.board_line || "")}" placeholder="${escapeHtml(BOARD_LINE_PLACEHOLDER)}"></label>
+        <p class="meta">One line, shown under the title. Required before the issue can go on the board.</p>
+        <label>Description for members<textarea name="board_summary" maxlength="${BOARD_SUMMARY_LIMIT}">${escapeHtml(descriptionValue)}</textarea></label>
+        <p class="meta">This starts as the member's original description. Edit it before you show the issue on the board.</p>
+        <fieldset style="border:0;padding:0;margin:0 0 16px">
+          <legend style="font-weight:700;margin-bottom:6px">Our position</legend>
+          <p class="meta">Members see this label on the board.</p>
+          ${positions}
+        </fieldset>
         <label>Board status<select name="status">${options}</select></label>
         <div class="board-admin-buttons" style="display:flex;gap:12px;flex-wrap:wrap">${primary}</div>
       </form>
-      <h3>Members who support this (admin only)</h3>
+      <h3>Members who agree with our position (admin only)</h3>
       ${voters}
       <h3>Private comments (admin only)</h3>
       ${comments}

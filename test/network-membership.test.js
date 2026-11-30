@@ -19,7 +19,7 @@ test("plain login lists the three networks and does not use a business leaders b
   assert.match(html, /Walton County Builders Network/);
   assert.match(html, /Walton County Tourism Network/);
   assert.equal(html.includes('src="/walton-county-business-leaders-logo.png"'), false);
-  assert.match(html, /src="\/assets\/networks\/walton-county-business-leaders-logo.png"/);
+  assert.match(html, /src="\/hub-assets\/assets\/networks\/walton-county-business-leaders-logo.png"/);
   assert.equal(html.includes("Your networks"), false);
   assert.equal(html.includes("Walton County Networks"), false);
   assert.equal(html.includes("<form"), false);
@@ -30,7 +30,7 @@ test("plain login lists the three networks and does not use a business leaders b
 test("a network login shows only that network", () => {
   const html = renderLogin({ network: "tourism", notice: "If that email is approved, a link is on its way." });
   assert.match(html, /Sign in to Walton County Tourism Network/);
-  assert.match(html, /src="\/assets\/networks\/walton-county-tourism-network-logo.webp"/);
+  assert.match(html, /src="\/hub-assets\/assets\/networks\/walton-county-tourism-network-logo.webp"/);
   assert.match(html, /action="\/login\/tourism"/);
   assert.match(html, /href="https:\/\/waltontourism.org\/join"/);
   assert.match(html, /data-network="tourism"/);
@@ -58,14 +58,14 @@ test("network hub and profile use that network and mention other memberships onl
   const header = html.slice(html.indexOf("<header"), html.indexOf("</header>"));
   const nav = html.slice(html.indexOf("<nav"), html.indexOf("</nav>"));
   assert.match(header, /Walton County Builders Network home|Builders Network/);
-  assert.match(header, /src="\/assets\/networks\/walton-county-builders-network-logo.jpg"/);
+  assert.match(header, /src="\/hub-assets\/assets\/networks\/walton-county-builders-network-logo.jpg"/);
   assert.match(nav, /href="\/hub\/builders"/);
   assert.match(nav, /href="\/hub\/builders\/profile"/);
   assert.equal(nav.includes("Tourism"), false);
   assert.equal(nav.includes("Business Leaders"), false);
   assert.match(html, /href="https:\/\/waltonbuildersnetwork.org\/"/);
   assert.match(html, /href="https:\/\/www\.facebook\.com\/groups\/waltonbuildersnetwork\/"/);
-  assert.match(html, /Also a member of <a href="\/hub\/tourism">Walton County Tourism Network<\/a>\./);
+  assert.match(html, /You also belong to <a href="https:\/\/waltontourism.org\/login">Walton County Tourism Network<\/a>\. Sign in on that site to open its hub\./);
   assert.equal(html.includes("Your networks"), false);
   const alone = renderNetworkHub({
     session,
@@ -75,7 +75,7 @@ test("network hub and profile use that network and mention other memberships onl
     resources: [],
     stories: [],
   });
-  assert.equal(alone.includes("Also a member"), false);
+  assert.equal(alone.includes("You also belong to"), false);
   assert.match(alone, /href="https:\/\/www\.facebook\.com\/groups\/waltonbusinessleaders\/"/);
   const profile = renderProfile({
     session,
@@ -86,8 +86,8 @@ test("network hub and profile use that network and mention other memberships onl
     fields: [],
   });
   assert.match(profile, /action="\/hub\/tourism\/profile"/);
-  assert.match(profile, /src="\/assets\/networks\/walton-county-tourism-network-logo.webp"/);
-  assert.match(profile, /Also a member of <a href="\/hub\/business">Walton County Business Leaders<\/a> and <a href="\/hub\/builders">Walton County Builders Network<\/a>\./);
+  assert.match(profile, /src="\/hub-assets\/assets\/networks\/walton-county-tourism-network-logo.webp"/);
+  assert.match(profile, /You also belong to <a href="https:\/\/waltonleaders.org\/login\/business">Walton County Business Leaders<\/a> and <a href="https:\/\/waltonleaders.org\/login\/builders">Walton County Builders Network<\/a>\. Sign in on each site to open that hub\./);
   const profileNav = profile.slice(profile.indexOf("<nav"), profile.indexOf("</nav>"));
   assert.equal(profileNav.includes("Builders"), false);
   assert.equal(profileNav.includes("Business Leaders"), false);
@@ -241,7 +241,7 @@ test("copied logos match the files in this repo", () => {
 });
 
 test("member network copy does not use em or en dashes", () => {
-  for (const file of ["../src/networks.js", "../src/hub-pages.js", "../src/hub.js", "../docs/member-hub.md"]) {
+  for (const file of ["../src/networks.js", "../src/hub-pages.js", "../src/hub.js", "../src/hosts.js", "../src/text.js", "../src/issue-board.js", "../docs/member-hub.md"]) {
     const text = readFileSync(new URL(file, import.meta.url), "utf8");
     assert.equal(/[—–]/.test(text), false, file);
   }

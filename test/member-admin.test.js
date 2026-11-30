@@ -408,3 +408,35 @@ test("a valid session skips the login form for that member's network", async () 
     db.close();
   }
 });
+
+test("admin can grant and remove networks from the member page", async () => {
+  const db = openHubDb();
+  const media = memoryMedia();
+  await seed(db);
+  const env = envFor(db, media);
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({ data: { id: "sub-ada" } }), { status: 200, headers: { "content-type": "application/json" } });
+  try {
+    const page = await (await call(env, `/admin/members/${ADA}`, { token: ADMIN_TOKEN })).text();
+    assert.match(page, /Save networks/);
+    assert.match(page, /name="networks" value="tourism"/);
+    const form = new URLSearchParams();
+    form.set("csrf", ADMIN_CSRF);
+    form.append("networks", "business");
+    form.append("networks", "tourism");
+    const res = await call(env, `/admin/members/${ADA}/networks`, { method: "POST", token: ADMIN_TOKEN, form });
+    assert.equal(res.status, 303);
+    assert.match(res.headers.get("location"), /saved=networks/);
+    const rows = await db.prepare("SELECT network, status FROM memberships WHERE member_id = ? ORDER BY network").bind(ADA).all();
+    const byNetwork = Object.fromEntries((rows.results || []).map((row) => [row.network, row.status]));
+    assert.equal(byNetwork.business, "approved");
+    assert.equal(byNetwork.tourism, "approved");
+    assert.equal(byNetwork.builders, "denied");
+    const saved = await (await call(env, `/admin/members/${ADA}?saved=networks`, { token: ADMIN_TOKEN })).text();
+    assert.match(saved, /Networks saved\./);
+    const blocked = await call(env, `/admin/members/${ADA}/networks`, { method: "POST", token: MEMBER_TOKEN, form });
+    assert.equal(blocked.status, 404);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

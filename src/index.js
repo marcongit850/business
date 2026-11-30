@@ -4,6 +4,7 @@ import { renderLogin } from "./hub-pages.js";
 import { hubHero } from "./hub-hero.js";
 import { networkLogo } from "./network-logos.js";
 import { pwaAsset } from "./pwa.js";
+import { HUB_ASSET_PREFIX, isTourismHost, requestPinnedNetwork, rewriteCssAssetUrls, tourismDomainRedirect } from "./hosts.js";
 import { loginNetworkFromUrl } from "./networks.js";
 import { normalizeReferralCode } from "./points.js";
 import { escapeHtml, safeReturnPath } from "./text.js";
@@ -132,6 +133,35 @@ function isLoopback(hostname) {
   return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
 }
 
+
+async function serveHubAsset(request, path) {
+  if (!path.startsWith(HUB_ASSET_PREFIX + "/") && path !== HUB_ASSET_PREFIX) return null;
+  const inner = path.slice(HUB_ASSET_PREFIX.length) || "/";
+  if (!inner.startsWith("/") || inner.startsWith("//") || inner.includes("..")) return null;
+  const head = request.method === "HEAD";
+  const logo = networkLogo(inner) || hubHero(inner);
+  if (logo) {
+    return new Response(head ? null : logo.bytes, {
+      headers: { ...HEADERS, "Content-Type": logo.type, "Cache-Control": "public, max-age=86400" },
+    });
+  }
+  const allowed = inner === "/styles.css" || inner === "/favicon.png" || inner === "/apple-touch-icon.png" || inner === "/robots.txt" || inner.startsWith("/fonts/") || inner.endsWith(".png") || inner.endsWith(".jpg") || inner.endsWith(".jpeg") || inner.endsWith(".webp");
+  if (!allowed) return null;
+  const upstream = await fetch(ORIGIN + inner);
+  if (!upstream.ok) return new Response("Not found", { status: 404, headers: pageHeaders("text/plain; charset=utf-8") });
+  const ext = inner.slice(inner.lastIndexOf("."));
+  const type = TYPES[ext] || "application/octet-stream";
+  if (inner === "/styles.css") {
+    const css = rewriteCssAssetUrls(await upstream.text());
+    return new Response(head ? null : css, {
+      headers: { ...HEADERS, "Content-Type": type, "Cache-Control": "public, max-age=300" },
+    });
+  }
+  return new Response(head ? null : upstream.body, {
+    headers: { ...HEADERS, "Content-Type": type, "Cache-Control": "public, max-age=300" },
+  });
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -147,6 +177,14 @@ export default {
     }
     const path = url.pathname === "/" ? "/index.html" : url.pathname;
 
+    const bounced = tourismDomainRedirect(url, env);
+    if (bounced) return Response.redirect(bounced, 303);
+
+    if (request.method === "GET" || request.method === "HEAD") {
+      const asset = await serveHubAsset(request, url.pathname);
+      if (asset) return asset;
+    }
+
     const pwa = pwaAsset(path);
     if (pwa && (request.method === "GET" || request.method === "HEAD")) {
       return new Response(request.method === "HEAD" ? null : pwa.body, {
@@ -156,6 +194,10 @@ export default {
 
     const hubResponse = await handleHub(request, env, { html, text }, ctx);
     if (hubResponse) return hubResponse;
+    if (isTourismHost(url.hostname, env)) {
+      const allowed = url.pathname === "/login" || url.pathname === "/login.html" || url.pathname.startsWith("/login/") || url.pathname.startsWith("/hub") || url.pathname.startsWith("/admin") || url.pathname === "/logout" || url.pathname.startsWith(HUB_ASSET_PREFIX) || url.pathname.startsWith("/pwa/") || url.pathname === "/sw.js" || url.pathname === "/robots.txt";
+      if (!allowed) return text(404, "Not found");
+    }
 
     if (request.method === "POST" && (url.pathname === "/contact" || url.pathname === "/join")) {
       const form = await request.formData();
@@ -255,8 +297,11 @@ export default {
     }
     if (path === "/our-why" || path === "/our-why.html") return html(request.method === "HEAD" ? null : WHY_WE_EXIST);
     if (path === "/member-guidelines" || path === "/member-guidelines.html") return html(request.method === "HEAD" ? null : MEMBER_GUIDELINES);
-    const loginNetwork = loginNetworkFromUrl(url);
+    const pinned = requestPinnedNetwork(request, env);
+    let loginNetwork = loginNetworkFromUrl(url);
+    if (!loginNetwork && pinned && (path === "/login" || path === "/login.html")) loginNetwork = pinned;
     if (path === "/login" || path === "/login.html" || (loginNetwork && path.startsWith("/login/"))) {
+      if (pinned && loginNetwork && loginNetwork !== pinned) return text(404, "Not found");
       const sent = url.searchParams.get("sent") === "1";
       const unavailable = url.searchParams.get("notice") === "unavailable";
       const invalid = url.searchParams.get("notice") === "invalid";
@@ -268,15 +313,20 @@ export default {
             ? "That sign-in link is no longer valid. Request a new one."
             : "";
       const page = renderLogin({
+        env,
         network: loginNetwork,
         notice,
-        next: safeReturnPath(url.searchParams.get("next")),
+        next: safeReturnPath(url.searchParams.get("next"), env),
       });
       return html(request.method === "HEAD" ? null : page);
     }
     if (path === "/received") {
       const page = url.searchParams.get("for") === "join" ? THANKS_JOIN : THANKS_CONTACT;
       return html(request.method === "HEAD" ? null : page);
+    }
+
+    if (isTourismHost(url.hostname, env) && path !== "/robots.txt") {
+      return text(404, "Not found");
     }
 
     const logo = networkLogo(path) || hubHero(path);

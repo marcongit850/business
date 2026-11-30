@@ -43,7 +43,7 @@ test("each network hub uses its own priorities, tagline, and links", () => {
     const text = textOf(html);
     assert.match(html, /Welcome back, Marc/);
     assert.match(html, /working hard to reach our first 500 members/);
-    assert.match(html, /background-image:url\('\/assets\/hub-hero\.jpg'\)/);
+    assert.match(html, /background-image:url\('\/hub-assets\/assets\/hub-hero\.jpg'\)/);
     assert.match(html, new RegExp(`href="/hub/${network}/flag"`));
     assert.match(html, new RegExp(`href="/hub/${network}/profile"`));
     assert.match(html, />Sign out</);
@@ -123,7 +123,7 @@ test("Latest shows published posts for this network and all-network posts, newes
   assert.match(html, /class="thumb"[^>]*alt="Shore houses"/);
   assert.match(html, /img\.thumb[\s\S]*max-width: 100%/);
   assert.match(html, /border-radius: 10px/);
-  assert.match(html, /Also a member of <a href="\/hub\/tourism">Walton County Tourism Network<\/a>\./);
+  assert.match(html, /You also belong to <a href="https:\/\/waltontourism.org\/login">Walton County Tourism Network<\/a>\. Sign in on that site to open its hub\./);
   const nav = html.slice(html.indexOf("<nav"), html.indexOf("</nav>"));
   assert.equal(nav.includes("Tourism"), false);
   assert.match(nav, /class="admin-link" href="\/admin">Admin</);
