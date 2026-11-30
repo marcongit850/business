@@ -136,7 +136,7 @@ Members sign in to one network at a time. Tourism login and the tourism hub are 
 - Tourism, after go-live: https://waltontourism.org/login
 - Tourism, until go-live: https://waltonleaders.org/login/tourism
 
-Until go-live, leave `REDIRECT_TOURISM_DOMAIN` unset. When that var is `1`, https://waltonleaders.org/login/tourism and https://waltonleaders.org/hub/tourism redirect to the tourism host. The tourism public site should then link to https://waltontourism.org/login.
+Until go-live, leave `REDIRECT_TOURISM_DOMAIN` unset. When that var is `1`, https://waltonleaders.org/login/tourism and https://waltonleaders.org/hub/tourism redirect to the tourism host. The tourism public site should then link to https://waltontourism.org/login. The hub Worker's `wrangler.toml` lists the Leaders custom domains plus path-only routes on waltontourism.org and www.waltontourism.org (`/login*`, `/logout`, `/hub*`, `/admin*`, `/api/hub/*`, `/pwa*`, `/sw.js`, `/hub-assets/*`). Do not add a catch-all on those hosts. A deploy uses that list as the source of truth, so the Leaders custom domains must stay in the file.
 
 `/login?network=builders` opens the same page as `/login/builders`. Plain https://waltonleaders.org/login lists the three networks and does not send a sign-in link. On the tourism host, `/login` is the tourism sign-in only.
 
