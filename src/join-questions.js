@@ -13,6 +13,7 @@ export const JOIN_ANSWER_KEYS = [
   "holds_office",
   "office_details",
   "help_ways",
+  "private_group_understood",
   "guidelines_agreed",
   "guidelines_agreed_at",
 ];
@@ -24,12 +25,16 @@ export const JOIN_ANSWER_LABELS = {
   holds_office: "Do you currently hold elected office or serve on a county board, committee, or advisory council?",
   office_details: "If yes, which one?",
   help_ways: "How would you like to help?",
+  private_group_understood: "Private group acknowledgment",
   guidelines_agreed: "Member Guidelines agreement",
   guidelines_agreed_at: "Agreement time",
 };
 
 export const FIELD_LIMIT = 4000;
 const REQUIRED_ERROR = "Please fill in all required fields with a valid email.";
+
+export const PRIVATE_GROUP_LABEL = "I understand this is a private, independent group and is not affiliated with Walton County government or any county agency.";
+export const PRIVATE_GROUP_ERROR = "Please check the box to confirm you understand this is a private, independent group and is not affiliated with Walton County government or any county agency.";
 
 export const AGREEMENT_LABEL = "I agree to keep member discussions, member information, and shared materials confidential, and not to share or post them publicly, including on social media or in Facebook groups, without the network's permission. I have read the Member Guidelines and understand membership is free and can be ended if they are not followed.";
 
@@ -113,6 +118,7 @@ function isIsoTimestamp(value) {
 export function readJoinAnswers(source, { agreedAt } = {}) {
   const holdsOffice = trimLine(firstOf(source, "holds_office"));
   const agreed = trimLine(firstOf(source, "guidelines_agreed"));
+  const privateGroup = trimLine(firstOf(source, "private_group_understood"));
   const existingTime = trimLine(firstOf(source, "guidelines_agreed_at"));
   const agreedAtValue = agreed === "Yes"
     ? (isIsoTimestamp(existingTime) ? existingTime : isIsoTimestamp(agreedAt) ? agreedAt : new Date().toISOString())
@@ -124,6 +130,7 @@ export function readJoinAnswers(source, { agreedAt } = {}) {
     holds_office: holdsOffice,
     office_details: holdsOffice === "Yes" ? trimText(firstOf(source, "office_details")) : "",
     help_ways: selectedHelpWays(source).join("\n"),
+    private_group_understood: privateGroup,
     guidelines_agreed: agreed,
     guidelines_agreed_at: agreedAtValue,
   };
@@ -133,6 +140,7 @@ export function joinAnswersError(answers) {
   if (!answers?.involvement_why || !answers.group_focus || !answers.hear_about) return REQUIRED_ERROR;
   if (answers.holds_office !== "Yes" && answers.holds_office !== "No") return REQUIRED_ERROR;
   if (answers.holds_office === "Yes" && !answers.office_details) return REQUIRED_ERROR;
+  if (answers.private_group_understood !== "Yes") return PRIVATE_GROUP_ERROR;
   if (answers.guidelines_agreed !== "Yes" || !isIsoTimestamp(answers.guidelines_agreed_at)) return REQUIRED_ERROR;
   for (const key of JOIN_ANSWER_KEYS) {
     if (String(answers[key] || "").length > FIELD_LIMIT) return REQUIRED_ERROR;
@@ -164,6 +172,7 @@ export function joinAnswersEmailLines(answers) {
     "",
     "Holds elected office or serves on a county board, committee, or advisory council: " + office,
     "How they would like to help: " + help,
+    "Private group acknowledgment: " + answers.private_group_understood,
     "Member Guidelines agreement: " + answers.guidelines_agreed,
     "Agreement time: " + answers.guidelines_agreed_at,
   ];
@@ -202,6 +211,10 @@ export const JOIN_QUESTIONS_HTML = `          <label>Why do you want to be invol
           <label class="agreement">
             <input type="checkbox" name="guidelines_agreed" value="Yes" required>
             <span>I agree to keep member discussions, member information, and shared materials confidential, and not to share or post them publicly, including on social media or in Facebook groups, without the network's permission. I have read the <a href="/member-guidelines" target="_blank" rel="noopener noreferrer">Member Guidelines</a> and understand membership is free and can be ended if they are not followed.</span>
+          </label>
+          <label class="agreement agreement-private">
+            <input type="checkbox" name="private_group_understood" value="Yes" required>
+            <span>${PRIVATE_GROUP_LABEL}</span>
           </label>`;
 
 export const JOIN_QUESTIONS_CSS = `
@@ -250,6 +263,18 @@ export const JOIN_QUESTIONS_CSS = `
         line-height: 1.45;
       }
       .apply-form .agreement { font-weight: 400; }
+      .apply-form .agreement-private {
+        align-items: center;
+        gap: 14px;
+        font-size: 18px;
+        font-weight: 600;
+        line-height: 1.4;
+      }
+      .apply-form .agreement-private input[type="checkbox"] {
+        width: 30px;
+        height: 30px;
+        min-width: 30px;
+      }
       .apply-form .agreement a {
         color: inherit;
         text-decoration: underline;
@@ -479,6 +504,7 @@ export function sampleJoinAnswers(overrides = {}) {
     holds_office: "No",
     office_details: "",
     help_ways: "Just stay informed",
+    private_group_understood: "Yes",
     guidelines_agreed: "Yes",
     guidelines_agreed_at: "2026-11-29T17:00:00.000Z",
     ...overrides,
