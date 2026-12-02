@@ -309,3 +309,63 @@ test("guidelines copy stays plain and is not written as a nonprofit", () => {
   assert.equal(BUSINESS_SITE.supportLine.includes("nonprofit"), false);
   assert.equal(DASH.test(JSON.stringify(BUSINESS_SITE)), false);
 });
+
+const PRIVATE_TEXT = "I understand this is a private, independent group and is not affiliated with Walton County government or any county agency.";
+
+test("the private group checkbox is on the join form, required, and large", async () => {
+  const response = await get("/join");
+  const form = applyForm(await response.text());
+  assert.ok(form.includes(PRIVATE_TEXT));
+  assert.match(form, /<input type="checkbox" name="private_group_understood" value="Yes" required>/);
+  assert.ok(form.indexOf('name="private_group_understood"') < form.indexOf("Submit application"));
+  assert.ok(form.indexOf('name="guidelines_agreed"') < form.indexOf('name="private_group_understood"'));
+  assert.equal(DASH.test(PRIVATE_TEXT), false);
+});
+
+test("a join without the private group checkbox is rejected with a clear message", async () => {
+  const db = openHubDb();
+  const env = envFor(db);
+  const ctx = ctxFor();
+  try {
+    const form = joinForm();
+    form.delete("private_group_understood");
+    const posted = await worker.fetch(new Request(APEX + "/join", { method: "POST", body: form }), env, ctx);
+    assert.equal(posted.status, 400);
+    const message = await posted.text();
+    assert.match(message, /private, independent group and is not affiliated with Walton County government/);
+    assert.equal(env.sent.length, 0);
+    const rows = await db.prepare("SELECT COUNT(*) AS n FROM applications").bind().first();
+    assert.equal(rows.n, 0);
+    const answers = validateJoinAnswers(sampleJoinFormFields({ private_group_understood: "" }));
+    assert.match(answers.error, /Please check the box/);
+    const ingest = validateIngest({
+      network: "builders",
+      name: "Ada",
+      email: "ada@example.com",
+      submitted_at: new Date().toISOString(),
+      source_url: "https://waltonbuildersnetwork.org/join",
+      fields: { phone: "555-0100", ...sampleJoinAnswers({ private_group_understood: "" }) },
+    });
+    assert.equal(ingest.error, "Invalid input");
+  } finally {
+    await ctx.flush();
+    db.close();
+  }
+});
+
+test("a join with the private group checkbox stores the acknowledgment", async () => {
+  const db = openHubDb();
+  const env = envFor(db);
+  const ctx = ctxFor();
+  try {
+    const posted = await worker.fetch(new Request(APEX + "/join", { method: "POST", body: joinForm() }), env, ctx);
+    assert.equal(posted.status, 303);
+    const row = await db.prepare("SELECT fields_json FROM applications WHERE email = 'ada@example.com'").bind().first();
+    assert.equal(JSON.parse(row.fields_json).private_group_understood, "Yes");
+    const notice = env.sent.map((message) => message && message.raw ? message.raw : String(message || "")).find((raw) => raw.includes("Business Leaders membership application"));
+    assert.match(notice, /Private group acknowledgment: Yes/);
+  } finally {
+    await ctx.flush();
+    db.close();
+  }
+});
