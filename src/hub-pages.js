@@ -5,7 +5,7 @@ import { emailHref, facebookHref, inviteShare, linkedinHref, smsHref, xHref } fr
 import { actionEarnText, emptyPoints, POINT_VALUES, POINTS_EARN, pointsBreakdown } from "./points.js";
 import { IDEA_BODY_LIMIT, ideaStatusLabel } from "./ideas.js";
 import { ISSUE_STATUSES, issueStatusLabel } from "./issues.js";
-import { BOARD_LINE_LIMIT, BOARD_LINE_PLACEHOLDER, BOARD_POSITIONS, BOARD_STATUSES, BOARD_SUMMARY_LIMIT, BOARD_TITLE, BOARD_TITLE_LIMIT, COMMENT_LIMIT, DEFAULT_OPPOSE_LABEL, DEFAULT_SUPPORT_LABEL, FORMAL_SHARE, INVOLVED_SHARE, VOTE_LABEL_LIMIT, boardEnabled, boardPositionLabel, closeDateLabel } from "./issue-board.js";
+import { BOARD_LINE_LIMIT, BOARD_LINE_PLACEHOLDER, BOARD_POSITIONS, BOARD_STATUSES, BOARD_SUMMARY_LIMIT, BOARD_TITLE, BOARD_TITLE_LIMIT, COMMENT_LIMIT, DEFAULT_OPPOSE_LABEL, DEFAULT_SUPPORT_LABEL, FORMAL_SHARE, INVOLVED_SHARE, RESULTS_VOTE_FLOOR, VOTE_LABEL_LIMIT, boardEnabled, boardPositionLabel, closeDateLabel } from "./issue-board.js";
 import { NETWORK_IDS, networkById, networkList } from "./networks.js";
 import { PWA_SHORT_NAMES, pwaAppleTouchPath, pwaManifestPath } from "./pwa.js";
 import { escapeHtml, externalUrl, formatLoginWhen, formatWhen, isEmail, networkLabel, phoneDisplay, phoneHref, renderMarkdown, safeUrl } from "./text.js";
@@ -1741,9 +1741,14 @@ function voteThresholdMarks() {
 
 function boardResults(issue) {
   if (!issue.percents) {
-    return issue.closed
-      ? `<p class="board-note">Voting is closed. No votes were cast.</p>`
-      : `<p class="board-note">Vote to see how other members are leaning. You can change your vote until voting closes.</p>`;
+    if (issue.closed) return `<p class="board-note">Voting is closed. No votes were cast.</p>`;
+    const votes = Number(issue.votes) || 0;
+    if (votes < RESULTS_VOTE_FLOOR) {
+      const soFar = votes ? ` ${votes} so far.` : "";
+      const change = issue.stance ? " You can change your vote until voting closes." : "";
+      return `<p class="board-note">Results will show after ${RESULTS_VOTE_FLOOR} votes are in.${soFar}${change}</p>`;
+    }
+    return `<p class="board-note">Vote to see how other members are leaning. You can change your vote until voting closes.</p>`;
   }
   const { support, oppose } = issue.percents;
   const marks = voteThresholdMarks();
@@ -1902,7 +1907,7 @@ export function renderBoardAdminPanel({ session, issue, board }) {
           <p class="meta">Leave blank to use the standard labels. Change them only when the standard wording would be confusing for this issue.</p>
           <label>Voting closes at the end of<input type="date" name="vote_closes_on" value="${escapeHtml(closeValue)}"></label>
           <p class="meta">Central Time. After this date members cannot vote or change a vote, and results stay visible. ${closeHint}</p>
-          <p class="meta">Status levels use the share of votes cast that the leading side holds (the larger of support or oppose, out of all votes): Involved at ${Math.round(INVOLVED_SHARE * 100)}% or more, Formal stance at ${Math.round(FORMAL_SHARE * 100)}% or more. There is no minimum vote count, so the first vote already makes the leading side 100%. Percentages can keep rising past ${Math.round(FORMAL_SHARE * 100)}%.</p>
+          <p class="meta">Status levels use the share of votes cast that the leading side holds (the larger of support or oppose, out of all votes): Involved at ${Math.round(INVOLVED_SHARE * 100)}% or more, Formal stance at ${Math.round(FORMAL_SHARE * 100)}% or more. You always see the counts and who voted. Members see results only after ${RESULTS_VOTE_FLOOR} votes are in, or once voting is closed.</p>
         </fieldset>
         <label>Board status<select name="status">${options}</select></label>
         <div class="board-admin-buttons" style="display:flex;gap:12px;flex-wrap:wrap">${primary}</div>
