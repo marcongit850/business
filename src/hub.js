@@ -50,6 +50,7 @@ import {
   boardCounts,
   boardEnabled,
   boardNetworks,
+  castVote,
   deleteBoardRowsForIssue,
   deleteBoardRowsForMember,
   issueBoardAdmin,
@@ -692,7 +693,7 @@ async function boardCountsIfReady(env, db) {
 async function boardAdminIfReady(env, db, issueId) {
   if (!boardNetworks(env).length) return null;
   try {
-    return await issueBoardAdmin(db, issueId);
+    return await issueBoardAdmin(db, issueId, nowIso());
   } catch (error) {
     if (missingTable(error) || missingColumn(error)) return null;
     throw error;
@@ -734,6 +735,9 @@ async function issueAdminRoute(request, env, db, session, id, action, fileId, ur
       board_line: form.get("board_line"),
       board_summary: form.get("board_summary"),
       board_position: form.get("board_position"),
+      vote_support_label: form.get("vote_support_label"),
+      vote_oppose_label: form.get("vote_oppose_label"),
+      vote_closes_on: form.get("vote_closes_on"),
       status: form.get("status"),
     }, nowIso());
     if (!result.ok) return page(renderFlaggedIssue({ env, session, ...loaded, message: result.error }), 400);
@@ -1944,12 +1948,12 @@ async function memberRoutes(request, env, db, url, page, redirect) {
   }
   const mediaMatch = path.match(/^\/hub\/media\/([0-9a-f-]{36})$/);
   if (mediaMatch && (request.method === "GET" || request.method === "HEAD")) return serveMedia(request, env, db, session, admin, memberships, mediaMatch[1], page);
-  const boardAction = path.match(/^\/hub\/(business|builders|tourism)\/issues\/([0-9a-f-]{36})\/comment$/);
+  const boardAction = path.match(/^\/hub\/(business|builders|tourism)\/issues\/([0-9a-f-]{36})\/(vote|comment)$/);
   if (boardAction) {
     const boardNetwork = boardAction[1];
     const boardAlso = memberships.filter((id) => id !== boardNetwork);
     if ((pinned && boardNetwork !== pinned) || !memberships.includes(boardNetwork) || !boardEnabled(env, boardNetwork)) return page(renderMessage({ env, title: "Not found", message: "That page is not available.", session, admin }), 404);
-    return boardActionRoute(request, env, db, session, admin, url, page, redirect, boardNetwork, boardAlso, boardAction[2]);
+    return boardActionRoute(request, env, db, session, admin, url, page, redirect, boardNetwork, boardAlso, boardAction[2], boardAction[3]);
   }
   const networkMatch = path.match(/^\/hub\/(business|builders|tourism)(?:\/([a-z0-9]+(?:-[a-z0-9]+)*))?$/);
   if (!networkMatch) return page(renderMessage({ env, title: "Not found", message: "That page is not available.", session, admin }), 404);
@@ -2058,19 +2062,20 @@ async function boardRoute(request, env, db, session, admin, url, page, network, 
   if (!member) return page(renderMessage({ env, title: "Not found", message: "That page is not available.", session, admin, network, also }), 404);
   let issues;
   try {
-    issues = await listBoardIssues(db, network, member.id);
+    issues = await listBoardIssues(db, network, member.id, nowIso());
   } catch (error) {
     if (!missingTable(error) && !missingColumn(error)) throw error;
-    return page(renderMessage({ env, title: "Issues we're looking into", message: "The board needs the latest database migration before it can open.", session, admin, network, also }), 503);
+    return page(renderMessage({ env, title: "Issue Dashboard", message: "The board needs the latest database migration before it can open.", session, admin, network, also }), 503);
   }
   const notices = {
     commented: "Thanks. Your comment was sent to the admin.",
+    voted: "Thanks. Your vote was saved. You can change it until voting closes.",
   };
   const message = notices[url.searchParams.get("done") || ""] || "";
   return page(renderIssueBoard({ env, session, admin, network, also, issues, message, ...extra }), extra.status || 200);
 }
 
-async function boardActionRoute(request, env, db, session, admin, url, page, redirect, network, also, issueId) {
+async function boardActionRoute(request, env, db, session, admin, url, page, redirect, network, also, issueId, action) {
   if (request.method !== "POST") return page(renderMessage({ env, title: "Not found", message: "That page is not available.", session, admin, network, also }), 405);
   const form = await request.formData();
   if (!(await csrfOk(session, form))) return page(renderMessage({ env, title: "Form expired", message: "The form expired. Reload the page and try again.", session, admin, network, also }), 403);
@@ -2079,6 +2084,11 @@ async function boardActionRoute(request, env, db, session, admin, url, page, red
   const now = nowIso();
   const body = String(form.get("body") || "");
   try {
+    if (action === "vote") {
+      const result = await castVote(db, { issueId, network, memberId: member.id, now, stance: form.get("stance") });
+      if (!result.ok) return page(renderMessage({ env, title: "Issue Dashboard", message: result.error, session, admin, network, also }), result.status || 400);
+      return redirect(`/hub/${network}/issues?done=voted#issue-${issueId}`);
+    }
     const emailHit = await rateLimited(db, `comment-email:${session.email}`, COMMENT_EMAIL_LIMIT);
     const ipHit = await rateLimited(db, `comment-ip:${clientIp(request)}`, COMMENT_IP_LIMIT);
     if (emailHit || ipHit) {
@@ -2092,7 +2102,7 @@ async function boardActionRoute(request, env, db, session, admin, url, page, red
     return redirect(`/hub/${network}/issues?done=commented#issue-${issueId}`);
   } catch (error) {
     if (!missingTable(error) && !missingColumn(error)) throw error;
-    return page(renderMessage({ env, title: "Issues we're looking into", message: "The board needs the latest database migration first.", session, admin, network, also }), 503);
+    return page(renderMessage({ env, title: "Issue Dashboard", message: "The board needs the latest database migration first.", session, admin, network, also }), 503);
   }
 }
 
