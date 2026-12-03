@@ -87,7 +87,7 @@ async function accept(env, extra = {}) {
 test("flagged issues stay off the board until an admin accepts them", async () => {
   const { env } = await setup();
   let html = await (await call(env, "/hub/tourism/issues", { who: "bea" })).text();
-  assert.match(html, /Issues we(&#39;|')re looking into/);
+  assert.match(html, /Issue Dashboard/);
   assert.match(html, /Nothing is on the board yet/);
   assert.equal(html.includes("Beach access parking cut"), false);
   const res = await accept(env);
@@ -167,9 +167,7 @@ test("private comments go to admin only, with the member's name, date, and text"
   assert.match(admin, /Comments \(admin only\)/);
   assert.match(admin, /Bea Voter · .* CT/);
   assert.match(admin, /I park there every weekend\. SAMPLE comment\./);
-  assert.equal(admin.includes("Support:"), false);
-  assert.equal(admin.includes("Oppose:"), false);
-  assert.equal(admin.includes("Members who support this proposal"), false);
+  assert.match(admin, /Support: 0 \(0%\)/);
   assert.match(admin, />On the board</);
   assert.match(admin, /value="Parking at beach accesses"/);
   assert.match(admin, /The county may remove parking at two beach accesses\.<\/textarea>/);
@@ -188,8 +186,6 @@ test("admin sees comment counts, each comment, and can sort by most comments", a
   assert.match(privateDetail, /Comments \(admin only\)/);
   assert.match(privateDetail, /Ada Flagger · .* CT/);
   assert.match(privateDetail, /Ada note on the private draft\./);
-  assert.equal(privateDetail.includes("Support:"), false);
-  assert.equal(privateDetail.includes("Oppose:"), false);
   const issueDetail = await (await call(env, `/admin/issues/${ISSUE}`, { who: "admin" })).text();
   assert.match(issueDetail, /Comments: 2/);
   assert.match(issueDetail, /Bea Voter · .* CT/);
@@ -321,19 +317,171 @@ test("admin must set a one-line summary, and the description starts from the mem
   assert.equal(/[\u2013\u2014]/.test(html), false);
 });
 
-test("votes inserted without a stance default to support, and stay unused on the board", async () => {
+test("votes inserted without a stance default to support", async () => {
   const { db, env } = await setup();
   await accept(env);
   await db.prepare("INSERT INTO issue_votes (issue_id, member_id, created_at) VALUES (?, ?, ?)").bind(ISSUE, BEA, NOW).run();
   const row = await db.prepare("SELECT stance FROM issue_votes WHERE issue_id = ? AND member_id = ?").bind(ISSUE, BEA).first();
   assert.equal(row.stance, "support");
-  const html = await (await call(env, "/hub/tourism/issues", { who: "bea" })).text();
-  assert.equal(html.includes("Thanks, you support this proposal."), false);
-  assert.equal(html.includes("I support this proposal"), false);
-  assert.match(html, /Share your thoughts with us/);
   const admin = await (await call(env, `/admin/issues/${ISSUE}`, { who: "admin" })).text();
-  assert.equal(admin.includes("Support: 1"), false);
-  assert.equal(admin.includes("Oppose: 0"), false);
-  assert.match(admin, /Comments: 0/);
-  assert.match(admin, /No comments yet\./);
+  assert.match(admin, /Support: 1 \(100%\)/);
+});
+
+const vote = (env, who, stance, issue = ISSUE) => call(env, `/hub/tourism/issues/${issue}/vote`, { who, method: "POST", form: { stance } });
+const dash = async (env, who) => (await call(env, "/hub/tourism/issues", { who })).text();
+
+test("the Issue Dashboard shows two default vote buttons beside the comment box and hides results until a member votes", async () => {
+  const { env } = await setup();
+  await accept(env);
+  const html = await dash(env, "bea");
+  assert.match(html, /<title>Issue Dashboard/);
+  assert.match(html, />Issue Dashboard</);
+  assert.match(html, /We should support this/);
+  assert.match(html, /We should oppose this/);
+  assert.match(html, /Share your thoughts with us/);
+  assert.match(html, />Send comment</);
+  assert.match(html, /Vote to see how other members are leaning/);
+  assert.equal(html.includes("Involved 60%"), false);
+  assert.equal(html.includes('class="vote-tick'), false);
+  assert.equal(/\d+%/.test(html.replace(/<style>[\s\S]*?<\/style>/g, "")), false);
+  assert.equal(/[\u2013\u2014]/.test(html), false);
+  assert.match(html, /href="\/hub\/tourism\/issues">Issue Dashboard</);
+});
+
+test("one vote per member, a new vote replaces the old one, and only percentages show", async () => {
+  const { db, env } = await setup();
+  await accept(env);
+  let res = await vote(env, "bea", "support");
+  assert.equal(res.status, 303);
+  assert.match(res.headers.get("location"), /done=voted/);
+  await vote(env, "ada", "oppose");
+  await vote(env, "admin", "oppose");
+  let rows = await db.prepare("SELECT COUNT(*) AS n FROM issue_votes WHERE issue_id = ?").bind(ISSUE).first();
+  assert.equal(rows.n, 3);
+  let html = await dash(env, "bea");
+  assert.match(html, /We should support this: 33%/);
+  assert.match(html, /Involved 60%/);
+  assert.match(html, /Formal stance 70%/);
+  assert.match(html, /class="vote-tick involved" style="left:60%"/);
+  assert.match(html, /class="vote-tick formal" style="left:70%"/);
+  assert.match(html, /Involved at 60 percent, Formal stance at 70 percent/);
+  assert.match(html, /We should oppose this: 67%/);
+  assert.match(html, /Your vote/);
+  assert.match(html, /aria-pressed="true"/);
+  // change the vote any number of times; only the latest counts
+  await vote(env, "bea", "oppose");
+  await vote(env, "bea", "support");
+  await vote(env, "bea", "oppose");
+  rows = await db.prepare("SELECT COUNT(*) AS n FROM issue_votes WHERE issue_id = ?").bind(ISSUE).first();
+  assert.equal(rows.n, 3);
+  html = await dash(env, "bea");
+  assert.match(html, /We should support this: 0%/);
+  assert.match(html, /We should oppose this: 100%/);
+  for (const secret of ["Bea Voter", "bea@example.com", "Ada Flagger", "ada@example.com", "marc@whpinc.com"]) assert.equal(html.includes(secret), false, secret);
+  assert.equal(/3 votes|\b3 of\b/.test(html), false);
+  const bad = await vote(env, "bea", "maybe");
+  assert.equal(bad.status, 400);
+  const other = await vote(env, "bea", "support", OTHER);
+  assert.equal(other.status, 404);
+});
+
+test("admin sees who voted which way, with counts, and members do not", async () => {
+  const { env } = await setup();
+  await accept(env);
+  await vote(env, "bea", "support");
+  await vote(env, "ada", "oppose");
+  const admin = await (await call(env, `/admin/issues/${ISSUE}`, { who: "admin" })).text();
+  assert.match(admin, /Support: 1 \(50%\)/);
+  assert.match(admin, /Oppose: 1 \(50%\)/);
+  assert.match(admin, /Voted: 2 of 3 members/);
+  assert.match(admin, /Bea Voter · bea@example\.com/);
+  assert.match(admin, /Ada Flagger · ada@example\.com/);
+  assert.match(admin, /Voting open, no close date/);
+  const list = await (await call(env, "/admin/issues", { who: "admin" })).text();
+  assert.match(list, /<th>Support \/ Oppose<\/th>/);
+});
+
+test("Involved at 60% and Formal stance at 70% of votes cast on the leading side, with no vote floor", async () => {
+  const { env } = await setup();
+  await accept(env);
+  let html = await dash(env, "bea");
+  assert.equal(html.includes("Involved: members"), false);
+  assert.equal(html.includes("Formal stance: we can speak"), false);
+  await vote(env, "bea", "support");
+  html = await dash(env, "bea");
+  assert.match(html, /Formal stance: we can speak at County Commission meetings/);
+  await vote(env, "ada", "oppose");
+  html = await dash(env, "bea");
+  assert.equal(html.includes("Involved: members"), false);
+  assert.equal(html.includes("Formal stance: we can speak"), false);
+  await vote(env, "admin", "support");
+  html = await dash(env, "bea");
+  assert.match(html, /Involved: members are weighing in/);
+  assert.equal(html.includes("Formal stance: we can speak"), false);
+  await vote(env, "ada", "support");
+  html = await dash(env, "bea");
+  assert.equal(html.includes("Involved: members"), false);
+  assert.match(html, /Formal stance: we can speak/);
+  assert.equal(html.includes("minimum"), false);
+});
+
+test("admin can set custom button labels, and the close date defaults from the member's date", async () => {
+  const { db, env } = await setup();
+  await db.prepare("UPDATE flagged_issues SET deadline = '2026-12-01' WHERE id = ?").bind(ISSUE).run();
+  const form = await (await call(env, `/admin/issues/${ISSUE}`, { who: "admin" })).text();
+  assert.match(form, /name="vote_closes_on" value="2026-12-01"/);
+  assert.match(form, /placeholder="We should support this"/);
+  await accept(env, { vote_support_label: "Keep the parking", vote_oppose_label: "Allow the change", vote_closes_on: "" });
+  const saved = await db.prepare("SELECT vote_support_label, vote_oppose_label, vote_closes_on FROM flagged_issues WHERE id = ?").bind(ISSUE).first();
+  assert.equal(saved.vote_support_label, "Keep the parking");
+  assert.equal(saved.vote_closes_on, "2026-12-01");
+  const html = await dash(env, "bea");
+  assert.match(html, />Keep the parking</);
+  assert.match(html, />Allow the change</);
+  assert.equal(html.includes("We should support this"), false);
+  const tooLong = await accept(env, { vote_support_label: "x".repeat(61) });
+  assert.equal(tooLong.status, 400);
+  const badDate = await accept(env, { vote_closes_on: "2026-02-31" });
+  assert.equal(badDate.status, 400);
+});
+
+test("voting stops after the close date in Central Time, results stay, and no date means open", async () => {
+  const { db, env } = await setup();
+  await accept(env, { vote_closes_on: "2999-01-01" });
+  await vote(env, "bea", "support");
+  await vote(env, "ada", "oppose");
+  let html = await dash(env, "bea");
+  assert.match(html, /Voting is open through Tuesday, January 1, 2999\./);
+  await db.prepare("UPDATE flagged_issues SET vote_closes_on = '2020-01-02' WHERE id = ?").bind(ISSUE).run();
+  html = await dash(env, "bea");
+  assert.match(html, /Voting closed on Thursday, January 2, 2020\. Results are shown below\./);
+  assert.match(html, /We should support this: 50%/);
+  assert.match(html, /Past issues, voting closed/);
+  assert.match(html, /disabled/);
+  const late = await vote(env, "admin", "oppose");
+  assert.equal(late.status, 403);
+  assert.match(await late.text(), /Voting on this issue closed on Thursday, January 2, 2020\./);
+  const change = await vote(env, "bea", "oppose");
+  assert.equal(change.status, 403);
+  const row = await db.prepare("SELECT stance FROM issue_votes WHERE issue_id = ? AND member_id = ?").bind(ISSUE, BEA).first();
+  assert.equal(row.stance, "support");
+  // a member who never voted still sees the results once voting is closed
+  html = await dash(env, "admin");
+  assert.match(html, /We should oppose this: 50%/);
+  // no close date means voting stays open
+  await db.prepare("UPDATE flagged_issues SET vote_closes_on = '' WHERE id = ?").bind(ISSUE).run();
+  assert.equal((await vote(env, "admin", "oppose")).status, 303);
+});
+
+test("close date is end of day Central, not UTC", async () => {
+  const { votingClosed } = await import("../src/issue-board.js");
+  // 2026-12-02 03:30 UTC is still Dec 1 in Chicago
+  assert.equal(votingClosed("2026-12-01", "2026-12-02T03:30:00.000Z"), false);
+  assert.equal(votingClosed("2026-12-01", "2026-12-02T06:30:00.000Z"), true);
+  assert.equal(votingClosed("", "2999-01-01T00:00:00.000Z"), false);
+});
+
+test("members cannot vote when the network board is off or they are not in the network", async () => {
+  const { env } = await setup("");
+  assert.equal((await vote(env, "bea", "support")).status, 404);
 });

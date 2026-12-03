@@ -5,7 +5,7 @@ import { emailHref, facebookHref, inviteShare, linkedinHref, smsHref, xHref } fr
 import { actionEarnText, emptyPoints, POINT_VALUES, POINTS_EARN, pointsBreakdown } from "./points.js";
 import { IDEA_BODY_LIMIT, ideaStatusLabel } from "./ideas.js";
 import { ISSUE_STATUSES, issueStatusLabel } from "./issues.js";
-import { BOARD_LINE_LIMIT, BOARD_LINE_PLACEHOLDER, BOARD_POSITIONS, BOARD_STATUSES, BOARD_SUMMARY_LIMIT, BOARD_TITLE, BOARD_TITLE_LIMIT, COMMENT_LIMIT, boardPositionLabel } from "./issue-board.js";
+import { BOARD_LINE_LIMIT, BOARD_LINE_PLACEHOLDER, BOARD_POSITIONS, BOARD_STATUSES, BOARD_SUMMARY_LIMIT, BOARD_TITLE, BOARD_TITLE_LIMIT, COMMENT_LIMIT, DEFAULT_OPPOSE_LABEL, DEFAULT_SUPPORT_LABEL, FORMAL_SHARE, INVOLVED_SHARE, VOTE_LABEL_LIMIT, boardEnabled, boardPositionLabel, closeDateLabel } from "./issue-board.js";
 import { NETWORK_IDS, networkById, networkList } from "./networks.js";
 import { PWA_SHORT_NAMES, pwaAppleTouchPath, pwaManifestPath } from "./pwa.js";
 import { escapeHtml, externalUrl, formatLoginWhen, formatWhen, isEmail, networkLabel, phoneDisplay, phoneHref, renderMarkdown, safeUrl } from "./text.js";
@@ -235,7 +235,7 @@ function shell({ title, body, session, admin, network, also, header, mainClass =
       ? `<form method="post" action="/logout"><input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}"><button class="sign-out" type="submit">Sign out</button></form>`
       : "";
     links = session
-      ? `<a class="hub-label" href="/hub/${brand.id}">Member Hub</a><a class="header-link" href="/hub/${brand.id}/profile">Profile</a>${networkAdminLink}${signOut}`
+      ? `<a class="hub-label" href="/hub/${brand.id}">Member Hub</a>${boardEnabled(env, brand.id) ? `<a class="header-link" href="/hub/${brand.id}/issues">Issue Dashboard</a>` : ""}<a class="header-link" href="/hub/${brand.id}/profile">Profile</a>${networkAdminLink}${signOut}`
       : "";
   } else if (mode === "admin") {
     brandHtml = `<a class="brand" href="/" aria-label="Walton County Business Leaders home">
@@ -1537,15 +1537,16 @@ export function renderMemberIdeas({ session, rows, message = "", env } = {}) {
 
 export function renderFlaggedIssues({ session, rows, counts = null, sort = "", env } = {}) {
   const board = counts instanceof Map;
-  const stat = (row) => (board ? counts.get(row.id) || { comments: 0, board_visible: 0 } : null);
+  const stat = (row) => (board ? counts.get(row.id) || { support: 0, oppose: 0, comments: 0, board_visible: 0 } : null);
   const sorted = board && sort === "comments"
     ? [...rows].sort((a, b) => (stat(b).comments - stat(a).comments) || String(b.created_at).localeCompare(String(a.created_at)))
     : rows;
-  const cols = board ? 7 : 5;
+  const cols = board ? 8 : 5;
   const bodyRows = sorted.length
     ? sorted.map((row) => {
       const extra = board
         ? `<td><span class="pill">${stat(row).board_visible ? "On the board" : stat(row).accepted_at ? "Hidden" : "Private"}</span></td>
+        <td>${stat(row).support} / ${stat(row).oppose}</td>
         <td>${stat(row).comments}</td>`
         : "";
       return `<tr>
@@ -1558,7 +1559,7 @@ export function renderFlaggedIssues({ session, rows, counts = null, sort = "", e
       </tr>`;
     }).join("")
     : `<tr><td colspan="${cols}">No flagged issues yet.</td></tr>`;
-  const extraHead = board ? `<th>Board</th><th>Comments</th>` : "";
+  const extraHead = board ? `<th>Board</th><th>Support / Oppose</th><th>Comments</th>` : "";
   const sortLine = board
     ? `<p class="meta">Sort: ${sort === "comments" ? `<a class="text-link" href="/admin/issues">Newest first</a> · <strong>Most comments</strong>` : `<strong>Newest first</strong> · <a class="text-link" href="/admin/issues?sort=comments">Most comments</a>`}</p>`
     : "";
@@ -1568,7 +1569,7 @@ export function renderFlaggedIssues({ session, rows, counts = null, sort = "", e
     session,
     admin: true,
     body: `<p class="eyebrow">Admin</p><h1>Flagged issues</h1>
-      <p class="lede">Issues members sent from their network hub.${board ? " Comment counts are admin only." : ""}</p>
+      <p class="lede">Issues members sent from their network hub.${board ? " Vote and comment counts are admin only." : ""}</p>
       ${sortLine}
       <table class="hub-table"><thead><tr><th>Network</th><th>Member</th><th>Title</th><th>Date</th><th>Status</th>${extraHead}</tr></thead><tbody>${bodyRows}</tbody></table>`,
   });
@@ -1640,6 +1641,7 @@ const BOARD_CSS = `
   main.board-page h1 { font-size: clamp(38px, 6vw, 54px); }
   main.board-page .lede { font-size: 21px; max-width: 46rem; line-height: 1.55; }
   main.board-page .notice { font-size: 19px; }
+  main.board-page h2.board-group { font-size: 32px; margin: 40px 0 0; }
   .board-list { list-style: none; margin: 28px 0 0; padding: 0; display: grid; gap: 24px; }
   .board-item { background: #fff; border: 2px solid rgba(0, 24, 64, 0.14); border-left: 8px solid var(--accent, #001840); border-radius: 14px; padding: 26px 28px; }
   main.board-page .board-item h2 { font-size: 30px; margin: 12px 0 10px; line-height: 1.2; }
@@ -1653,7 +1655,46 @@ const BOARD_CSS = `
   main.board-page .board-line { font-size: 22px; font-weight: 700; margin: 0 0 12px; line-height: 1.35; }
   main.board-page .board-item h2 { margin-bottom: 8px; }
   main.board-page .button { font-size: 20px; font-weight: 700; letter-spacing: 0; text-transform: none; min-height: 64px; padding: 18px 26px; border-radius: 12px; cursor: pointer; line-height: 1.2; }
-  .board-comment { margin-top: 12px; }
+  .board-summary-row { display: flex; flex-wrap: wrap; gap: 14px; margin: 22px 0 0; }
+  main.board-page .board-summary-row .board-stat { background: #fff; border: 2px solid rgba(0, 24, 64, 0.14); border-radius: 12px; padding: 14px 22px; font-size: 20px; font-weight: 700; }
+  main.board-page .board-summary-row .board-stat strong { font-size: 30px; display: block; line-height: 1.1; }
+  main.board-page .board-level { display: inline-block; font-size: 18px; font-weight: 800; padding: 8px 16px; border-radius: 10px; margin: 0 8px 8px 0; }
+  main.board-page .board-level.involved { background: #e4eefc; color: #0b3a82; }
+  main.board-page .board-level.formal { background: #001840; color: #fff; }
+  main.board-page .board-dates { font-size: 19px; font-weight: 700; margin: 0 0 14px; }
+  main.board-page .board-dates.closed { color: #8a1f11; }
+  .board-split { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; margin-top: 18px; align-items: start; }
+  @media (max-width: 820px) { .board-split { grid-template-columns: 1fr; } }
+  .board-vote { margin-top: 8px; }
+  .board-vote h3 { font-size: 22px; margin: 8px 0 10px; }
+  .board-vote form { margin: 0 0 14px; }
+  main.board-page .board-vote .button { width: 100%; text-align: left; font-size: 21px; }
+  main.board-page .board-vote .button.voted { background: #1d5a2c; border-color: #1d5a2c; color: #fff; }
+  main.board-page .board-vote .button.voted.opposed { background: #8a1f11; border-color: #8a1f11; color: #fff; }
+  main.board-page .board-vote .button .your-vote { display: block; font-size: 16px; font-weight: 700; margin-top: 2px; }
+  main.board-page .board-vote .button[disabled] { opacity: 0.7; cursor: not-allowed; }
+  .vote-graph { position: relative; margin-top: 10px; }
+  .vote-scale { position: relative; height: 28px; margin: 0 0 2px; }
+  .vote-scale .vote-mark { position: absolute; top: 0; bottom: 0; width: 0; }
+  .vote-mark-label { position: absolute; top: 0; font-size: 15px; font-weight: 800; color: #001840; line-height: 1.2; white-space: nowrap; }
+  .vote-mark.involved .vote-mark-label { right: 6px; text-align: right; }
+  .vote-mark.formal .vote-mark-label { left: 6px; text-align: left; }
+  .vote-results { margin: 0; padding: 0; list-style: none; display: grid; gap: 14px; }
+  main.board-page .vote-results li { font-size: 20px; font-weight: 700; }
+  main.board-page .vote-pct { margin: 0 0 6px; }
+  .vote-track { position: relative; }
+  .vote-bar { background: #e8ecf3; border-radius: 8px; height: 22px; overflow: hidden; }
+  .vote-bar span { display: block; height: 100%; background: #1d5a2c; }
+  .vote-bar.oppose span { background: #8a1f11; }
+  .vote-tick { position: absolute; top: -3px; bottom: -3px; width: 0; border-left: 2px solid #001840; pointer-events: none; }
+  @media (max-width: 560px) {
+    .vote-scale { height: 46px; }
+    .vote-mark-label { font-size: 15px; }
+    .vote-mark.involved .vote-mark-label { top: 0; }
+    .vote-mark.formal .vote-mark-label { top: 22px; left: auto; right: 0; text-align: right; }
+  }
+  main.board-page .board-note { font-size: 18px; color: #4a5563; margin: 10px 0 0; }
+  .board-split .board-comment { margin-top: 0; }
   main.board-page .board-comment textarea { width: 100%; min-height: 160px; font-size: 20px; padding: 14px; border-radius: 10px; border: 2px solid rgba(0, 24, 64, 0.3); margin: 10px 0 16px; font-family: inherit; box-sizing: border-box; }
   main.board-page .board-comment label { font-size: 22px; font-weight: 800; display: block; margin-top: 8px; }
   main.board-page .board-comment .button { width: 100%; }
@@ -1671,38 +1712,121 @@ const BOARD_STATUS_CLASS = { looking: "looking", action: "progress", closed: "cl
 export function boardTeaser(network) {
   return `<section class="board-teaser" aria-labelledby="board-teaser-title">
     <h2 id="board-teaser-title">${escapeHtml(BOARD_TITLE)}</h2>
-    <p>See the county issues members raised that we are working on. Each one states the proposal and shows our position. Share your thoughts with us in a comment. Only the admin sees your comment.</p>
-    <a class="button" href="/hub/${escapeHtml(network)}/issues">See the issues</a>
+    <p>See the county issues members raised that we are working on. Each one states the proposal and shows our position. Vote to say where you stand, see how members are leaning, and share your thoughts with us. Only the admin sees your name, your vote, and your comment.</p>
+    <a class="button" href="/hub/${escapeHtml(network)}/issues">Open the Issue Dashboard</a>
   </section>`;
+}
+
+function boardVoteButton(network, session, issue, stance, label) {
+  const on = issue.stance === stance;
+  const votedClass = on ? (stance === "oppose" ? " voted opposed" : " voted") : "";
+  const disabled = issue.closed ? " disabled" : "";
+  return `<form method="post" action="/hub/${escapeHtml(network)}/issues/${escapeHtml(issue.id)}/vote">
+          <input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}">
+          <input type="hidden" name="stance" value="${escapeHtml(stance)}">
+          <button class="button${votedClass}" type="submit" aria-pressed="${on ? "true" : "false"}"${disabled}>${escapeHtml(label)}${on ? `<span class="your-vote">Your vote</span>` : ""}</button>
+        </form>`;
+}
+
+function voteThresholdMarks() {
+  const involved = Math.round(INVOLVED_SHARE * 100);
+  const formal = Math.round(FORMAL_SHARE * 100);
+  const ticks = `<i class="vote-tick involved" style="left:${involved}%"></i><i class="vote-tick formal" style="left:${formal}%"></i>`;
+  const scale = `<div class="vote-scale" aria-hidden="true">
+        <span class="vote-mark involved" style="left:${involved}%"><span class="vote-mark-label">Involved ${involved}%</span></span>
+        <span class="vote-mark formal" style="left:${formal}%"><span class="vote-mark-label">Formal stance ${formal}%</span></span>
+      </div>`;
+  return { involved, formal, ticks, scale };
+}
+
+function boardResults(issue) {
+  if (!issue.percents) {
+    return issue.closed
+      ? `<p class="board-note">Voting is closed. No votes were cast.</p>`
+      : `<p class="board-note">Vote to see how other members are leaning. You can change your vote until voting closes.</p>`;
+  }
+  const { support, oppose } = issue.percents;
+  const marks = voteThresholdMarks();
+  const row = (label, pct, kind) => `<li>
+        <p class="vote-pct">${escapeHtml(label)}: ${pct}%</p>
+        <div class="vote-track">
+          <div class="vote-bar ${kind}" role="img" aria-label="${escapeHtml(label)} ${pct} percent. Involved at ${marks.involved} percent, Formal stance at ${marks.formal} percent"><span style="width:${pct}%"></span></div>
+          ${marks.ticks}
+        </div>
+      </li>`;
+  return `<div class="vote-graph">
+        ${marks.scale}
+        <ul class="vote-results">${row(issue.labels.support, support, "support")}${row(issue.labels.oppose, oppose, "oppose")}</ul>
+      </div>
+        <p class="board-note">Percentages of the votes cast so far. Names and vote counts are never shown.${issue.closed ? "" : " You can change your vote until voting closes."}</p>`;
+}
+
+function boardLevelBadge(issue) {
+  if (issue.level === "formal") return `<span class="board-level formal">Formal stance: we can speak at County Commission meetings</span>`;
+  if (issue.level === "involved") return `<span class="board-level involved">Involved: members are weighing in</span>`;
+  return "";
 }
 
 function boardItem(network, session, issue, commentOpen, commentDraft, commentError) {
   const statusClass = BOARD_STATUS_CLASS[issue.status] || "looking";
   const position = issue.position || "reviewing";
   const error = commentError ? `<p class="notice" role="alert">${escapeHtml(commentError)}</p>` : "";
+  const closesLabel = closeDateLabel(issue.closesOn);
+  const dates = issue.closed
+    ? `<p class="board-dates closed">Voting closed on ${escapeHtml(closesLabel)}. Results are shown below.</p>`
+    : closesLabel
+      ? `<p class="board-dates">Voting is open through ${escapeHtml(closesLabel)}.</p>`
+      : `<p class="board-dates">Voting is open.</p>`;
+  const formalNote = issue.level === "formal"
+    ? `<p class="board-note">At least 70% of the votes cast are on the leading side, so the network can take a formal stance on this and speak at Board of County Commissioners meetings.</p>`
+    : "";
   return `<li class="board-item" id="issue-${escapeHtml(issue.id)}">
     <span class="board-position ${escapeHtml(position)}">Our position: ${escapeHtml(boardPositionLabel(position))}</span>
     <span class="board-status ${statusClass}">${escapeHtml(issueStatusLabel(issue.status))}</span>
+    ${boardLevelBadge(issue)}
     <h2>${escapeHtml(issue.title)}</h2>
     ${issue.line ? `<p class="board-line">${escapeHtml(issue.line)}</p>` : ""}
     ${issue.summary ? `<p class="issue-body">${escapeHtml(issue.summary)}</p>` : ""}
-    <form class="board-comment" method="post" action="/hub/${escapeHtml(network)}/issues/${escapeHtml(issue.id)}/comment">
-      <input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}">
-      ${error}
-      <label for="comment-${escapeHtml(issue.id)}">Share your thoughts with us</label>
-      <p class="board-private">Only the admin sees this. Other members never see your comment or your name.</p>
-      <textarea id="comment-${escapeHtml(issue.id)}" name="body" maxlength="${COMMENT_LIMIT}" required>${escapeHtml(commentDraft || "")}</textarea>
-      <button class="button" type="submit">Send comment</button>
-    </form>
+    ${dates}
+    <div class="board-split">
+      <div class="board-vote">
+        <h3>Where do you stand?</h3>
+        ${boardVoteButton(network, session, issue, "support", issue.labels.support)}
+        ${boardVoteButton(network, session, issue, "oppose", issue.labels.oppose)}
+        ${boardResults(issue)}
+        ${formalNote}
+      </div>
+      <form class="board-comment" method="post" action="/hub/${escapeHtml(network)}/issues/${escapeHtml(issue.id)}/comment">
+        <input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}">
+        ${error}
+        <label for="comment-${escapeHtml(issue.id)}">Share your thoughts with us</label>
+        <p class="board-private">Only the admin sees this. Other members never see your comment or your name.</p>
+        <textarea id="comment-${escapeHtml(issue.id)}" name="body" maxlength="${COMMENT_LIMIT}" required>${escapeHtml(commentDraft || "")}</textarea>
+        <button class="button" type="submit">Send comment</button>
+      </form>
+    </div>
   </li>`;
 }
 
 export function renderIssueBoard({ session, admin, network, also = [], issues = [], message = "", commentFor = "", commentDraft = "", commentError = "", env } = {}) {
   const brand = networkById(network);
   const name = brand?.name || networkLabel(network);
+  const cards = (rows) => `<ul class="board-list">${rows.map((issue) => boardItem(network, session, issue, issue.id === commentFor, issue.id === commentFor ? commentDraft : "", issue.id === commentFor ? commentError : "")).join("")}</ul>`;
+  const openIssues = issues.filter((issue) => !issue.closed);
+  const pastIssues = issues.filter((issue) => issue.closed);
   const list = issues.length
-    ? `<ul class="board-list">${issues.map((issue) => boardItem(network, session, issue, issue.id === commentFor, issue.id === commentFor ? commentDraft : "", issue.id === commentFor ? commentError : "")).join("")}</ul>`
+    ? `${openIssues.length ? `<h2 class="board-group">Open for voting</h2>${cards(openIssues)}` : ""}${pastIssues.length ? `<h2 class="board-group">Past issues, voting closed</h2>${cards(pastIssues)}` : ""}`
     : `<p class="board-empty">Nothing is on the board yet. When the admin accepts a flagged county issue, it shows up here.</p>`;
+  const openCount = issues.filter((issue) => !issue.closed).length;
+  const closedCount = issues.length - openCount;
+  const formalCount = issues.filter((issue) => issue.level === "formal").length;
+  const summary = issues.length
+    ? `<div class="board-summary-row" aria-label="Issues at a glance">
+        <div class="board-stat"><strong>${openCount}</strong>Open for voting</div>
+        <div class="board-stat"><strong>${closedCount}</strong>Voting closed</div>
+        <div class="board-stat"><strong>${formalCount}</strong>Formal stance</div>
+      </div>`
+    : "";
   return shell({
     env,
     title: `${BOARD_TITLE} · ${name}`,
@@ -1714,7 +1838,8 @@ export function renderIssueBoard({ session, admin, network, also = [], issues = 
     body: `<style>${BOARD_CSS}</style>
       <p class="eyebrow">${escapeHtml(name)}</p>
       <h1>${escapeHtml(BOARD_TITLE)}</h1>
-      <p class="lede">These are county issues members flagged that we are looking into. Each card states the proposal and shows our position. Share your thoughts with us in a comment. Only the admin sees your comment. Names and counts are never shown here.</p>
+      <p class="lede">This is where we list county issues members flagged that we are looking into, newest first. Each card states the proposal and shows our position. Vote on each one, change your vote any time until voting closes, and share your thoughts with us. Only the admin sees who voted and what they wrote. Members see percentages only.</p>
+      ${summary}
       ${notice(message)}
       ${list}
       <p style="margin-top:32px"><a class="button secondary" href="/hub/${escapeHtml(network)}/flag">${escapeHtml(ACTION_COPY.flagTitle)}</a> <a class="text-link" href="/hub/${escapeHtml(network)}" style="margin-left:14px">Back to the hub</a></p>`,
@@ -1730,6 +1855,21 @@ export function renderBoardAdminPanel({ session, issue, board }) {
   const stateLine = visible
     ? `<span class="pill">On the board</span>`
     : issue.accepted_at ? `<span class="pill">Hidden from the board</span>` : `<span class="pill">Private, not on the board</span>`;
+  const voterList = (rows, empty) => rows.length
+    ? `<ul>${rows.map((row) => `<li>${escapeHtml(row.display_name || "")} · ${escapeHtml(row.email || "")} <span class="meta">${escapeHtml(formatWhen(row.created_at))} CT</span></li>`).join("")}</ul>`
+    : `<p>${empty}</p>`;
+  const f = issue;
+  const supportLabel = String(f.vote_support_label || "").trim();
+  const opposeLabel = String(f.vote_oppose_label || "").trim();
+  const closesOn = String(f.vote_closes_on || "").trim();
+  const memberDate = /^\d{4}-\d{2}-\d{2}$/.test(String(f.deadline || "")) ? f.deadline : "";
+  const closeValue = closesOn || (!f.accepted_at ? memberDate : "");
+  const closeHint = memberDate
+    ? `The member said the meeting or deadline is ${escapeHtml(closeDateLabel(memberDate))}. When you first accept an issue and leave this blank, voting closes on that date.`
+    : `No date from the member. If you leave this blank, voting stays open.`;
+  const pct = Math.round((board.participation || 0) * 100);
+  const levelPill = board.level === "formal" ? "Formal stance" : board.level === "involved" ? "Involved" : "No votes yet";
+  const votingState = board.closed ? `Voting closed ${escapeHtml(closeDateLabel(closesOn))}` : closesOn ? `Voting open through ${escapeHtml(closeDateLabel(closesOn))}` : "Voting open, no close date";
   const comments = board.comments.length
     ? `<ul class="admin-comments">${board.comments.map((row) => `<li><p class="meta">${escapeHtml(row.display_name || "")} · ${escapeHtml(formatWhen(row.created_at))} CT</p><p class="issue-body">${escapeHtml(row.body || "")}</p></li>`).join("")}</ul>`
     : `<p>No comments yet.</p>`;
@@ -1740,8 +1880,8 @@ export function renderBoardAdminPanel({ session, issue, board }) {
        <button class="button secondary" type="submit" name="action" value="save">Save without showing</button>`;
   return `<section class="admin-board" id="board">
       <h2>Members' board</h2>
-      <p class="app-pills">${stateLine}<span class="pill">Comments: ${board.comments.length}</span></p>
-      <p class="meta">Members see the board title, the one-line summary, the description, our position, and the status. They can send a private comment. They never see names or counts.</p>
+      <p class="app-pills">${stateLine}<span class="pill">Support: ${board.support} (${board.percents.support}%)</span><span class="pill">Oppose: ${board.oppose} (${board.percents.oppose}%)</span><span class="pill">Voted: ${board.votes} of ${board.eligible} members (${pct}%)</span><span class="pill">${levelPill}</span><span class="pill">${votingState}</span><span class="pill">Comments: ${board.comments.length}</span></p>
+      <p class="meta">Members see the board title, the one-line summary, the description, our position, and the status. They vote support or oppose and can change their vote until voting closes. They can send a private comment. They see percentages only, never names or counts.</p>
       <form class="stack" method="post" action="/admin/issues/${escapeHtml(issue.id)}/board">
         <input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}">
         <label>Board title<input name="board_title" maxlength="${BOARD_TITLE_LIMIT}" value="${escapeHtml(issue.board_title || "")}" placeholder="${escapeHtml(issue.title || "")}"></label>
@@ -1755,9 +1895,22 @@ export function renderBoardAdminPanel({ session, issue, board }) {
           <p class="meta">Members see this label on the board.</p>
           ${positions}
         </fieldset>
+        <fieldset style="border:0;padding:0;margin:0 0 16px">
+          <legend style="font-weight:700;margin-bottom:6px">Voting</legend>
+          <label>Support button label<input name="vote_support_label" maxlength="${VOTE_LABEL_LIMIT}" value="${escapeHtml(supportLabel)}" placeholder="${escapeHtml(DEFAULT_SUPPORT_LABEL)}"></label>
+          <label>Oppose button label<input name="vote_oppose_label" maxlength="${VOTE_LABEL_LIMIT}" value="${escapeHtml(opposeLabel)}" placeholder="${escapeHtml(DEFAULT_OPPOSE_LABEL)}"></label>
+          <p class="meta">Leave blank to use the standard labels. Change them only when the standard wording would be confusing for this issue.</p>
+          <label>Voting closes at the end of<input type="date" name="vote_closes_on" value="${escapeHtml(closeValue)}"></label>
+          <p class="meta">Central Time. After this date members cannot vote or change a vote, and results stay visible. ${closeHint}</p>
+          <p class="meta">Status levels use the share of votes cast that the leading side holds (the larger of support or oppose, out of all votes): Involved at ${Math.round(INVOLVED_SHARE * 100)}% or more, Formal stance at ${Math.round(FORMAL_SHARE * 100)}% or more. There is no minimum vote count, so the first vote already makes the leading side 100%. Percentages can keep rising past ${Math.round(FORMAL_SHARE * 100)}%.</p>
+        </fieldset>
         <label>Board status<select name="status">${options}</select></label>
         <div class="board-admin-buttons" style="display:flex;gap:12px;flex-wrap:wrap">${primary}</div>
       </form>
+      <h3>Members who chose "${escapeHtml(supportLabel || DEFAULT_SUPPORT_LABEL)}" (admin only)</h3>
+      ${voterList(board.supportVoters, "No one yet.")}
+      <h3>Members who chose "${escapeHtml(opposeLabel || DEFAULT_OPPOSE_LABEL)}" (admin only)</h3>
+      ${voterList(board.opposeVoters, "No one yet.")}
       <h3>Comments (admin only)</h3>
       ${comments}
     </section>`;

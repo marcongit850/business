@@ -54,13 +54,25 @@ INSERT INTO flagged_issues (id, network, member_id, title, body, where_text, dea
    'On Dec. 1, the Tourist Development Council will consider whether to recommend that the Board of County Commissioners authorize up to $265,000 from Tourism reserves for the FY27 South Walton Teen and Destination Stewardship Campaign. The campaign is meant to set expectations for visiting families and teenagers and protect South Walton''s reputation as a family-friendly destination. A member asked the TDC to request more supporting documentation, a cost-benefit analysis, and a detailed implementation plan before recommending these funds.',
    'reviewing', '2026-11-30T16:39:51.572Z');
 
-INSERT INTO issue_votes (issue_id, member_id, created_at) VALUES
-  ('10000000-0000-4000-8000-000000000001', 'b0000000-0000-4000-8000-00000000000b', '2026-11-23T15:00:00.000Z'),
-  ('10000000-0000-4000-8000-000000000001', 'c0000000-0000-4000-8000-00000000000c', '2026-11-23T16:00:00.000Z'),
-  ('10000000-0000-4000-8000-000000000001', 'd0000000-0000-4000-8000-00000000000d', '2026-11-24T15:00:00.000Z'),
-  ('10000000-0000-4000-8000-000000000002', 'a0000000-0000-4000-8000-00000000000a', '2026-11-24T16:00:00.000Z'),
-  ('10000000-0000-4000-8000-000000000002', 'd0000000-0000-4000-8000-00000000000d', '2026-11-25T15:00:00.000Z'),
-  ('10000000-0000-4000-8000-000000000003', 'c0000000-0000-4000-8000-00000000000c', '2026-11-13T15:00:00.000Z');
+INSERT INTO issue_votes (issue_id, member_id, stance, created_at) VALUES
+  ('10000000-0000-4000-8000-000000000001', 'b0000000-0000-4000-8000-00000000000b', 'support', '2026-11-23T15:00:00.000Z'),
+  ('10000000-0000-4000-8000-000000000001', 'c0000000-0000-4000-8000-00000000000c', 'support', '2026-11-23T16:00:00.000Z'),
+  ('10000000-0000-4000-8000-000000000001', 'd0000000-0000-4000-8000-00000000000d', 'oppose', '2026-11-24T15:00:00.000Z'),
+  ('10000000-0000-4000-8000-000000000002', 'a0000000-0000-4000-8000-00000000000a', 'oppose', '2026-11-24T16:00:00.000Z'),
+  ('10000000-0000-4000-8000-000000000002', 'd0000000-0000-4000-8000-00000000000d', 'oppose', '2026-11-25T15:00:00.000Z'),
+  ('10000000-0000-4000-8000-000000000002', 'f0000000-0000-4000-8000-00000000000f', 'oppose', '2026-11-25T16:00:00.000Z'),
+  ('10000000-0000-4000-8000-000000000002', 'e0000000-0000-4000-8000-00000000000e', 'oppose', '2026-11-25T17:00:00.000Z'),
+  ('10000000-0000-4000-8000-000000000002', 'c0000000-0000-4000-8000-00000000000c', 'support', '2026-11-25T18:00:00.000Z'),
+  ('10000000-0000-4000-8000-000000000003', 'c0000000-0000-4000-8000-00000000000c', 'support', '2026-11-13T15:00:00.000Z'),
+  ('10000000-0000-4000-8000-000000000003', 'a0000000-0000-4000-8000-00000000000a', 'support', '2026-11-14T15:00:00.000Z'),
+  ('10000000-0000-4000-8000-000000000003', 'd0000000-0000-4000-8000-00000000000d', 'oppose', '2026-11-14T16:00:00.000Z');
+
+-- Voting settings. Issue 1 has its own button labels and an open close date.
+-- Issue 2 uses the standard labels. Issue 3 closed on a past date.
+-- Issue 7 (the TDC item) has no votes yet and no close date, so it stays open.
+UPDATE flagged_issues SET vote_support_label = 'Support the proposed rule changes', vote_oppose_label = 'Oppose the proposed rule changes', vote_closes_on = '2026-12-20' WHERE id = '10000000-0000-4000-8000-000000000001';
+UPDATE flagged_issues SET vote_closes_on = '2026-12-12' WHERE id = '10000000-0000-4000-8000-000000000002';
+UPDATE flagged_issues SET vote_closes_on = '2026-11-20' WHERE id = '10000000-0000-4000-8000-000000000003';
 
 INSERT INTO issue_comments (id, issue_id, member_id, body, created_at) VALUES
   ('20000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001', 'b0000000-0000-4000-8000-00000000000b', 'SAMPLE comment. I would like to help review the draft if that is useful.', '2026-11-23T15:05:00.000Z'),
