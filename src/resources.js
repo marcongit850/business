@@ -41,6 +41,23 @@ function sourceLine(sources) {
   return `<p class="resource-source">Source: ${bits.join("; ")}</p>`;
 }
 
+function commissionerEmailList(people) {
+  return (people || [])
+    .filter((person) => person && person.name && person.email)
+    .map((person) => `${person.name} <${person.email}>`)
+    .join(",\n");
+}
+
+function commissionerCopyBox(people) {
+  const list = commissionerEmailList(people);
+  if (!list) return "";
+  return `<div class="copy-box">
+    <h3>Email the commissioners</h3>
+    <p>Select this list and paste it into the To line of an email.</p>
+    <textarea readonly rows="6" aria-label="Commissioner names and emails">${escapeHtml(list)}</textarea>
+  </div>`;
+}
+
 function personCard(person) {
   const role = [person.district, person.role].filter(Boolean).join(", ");
   const phone = person.phone
@@ -181,6 +198,28 @@ export function renderResourcesArticle(data = RESOURCES) {
       gap: 14px;
       margin-top: 14px;
     }
+    #resources .copy-box {
+      margin-top: 18px;
+      padding: 18px 20px;
+      background: #fff;
+      border: 1px solid #d9d8ce;
+      border-top: 4px solid var(--gold, #d0a040);
+    }
+    #resources .copy-box h3 { margin: 0 0 8px; font-size: 26px; }
+    #resources .copy-box textarea {
+      display: block;
+      width: 100%;
+      min-height: 9em;
+      margin-top: 12px;
+      padding: 14px 16px;
+      border: 1px solid #d9d8ce;
+      background: #fbf8f1;
+      color: var(--navy, #001840);
+      font: inherit;
+      font-size: 18px;
+      line-height: 1.55;
+      resize: vertical;
+    }
     #resources .person-card,
     #resources .meeting-type,
     #resources .district-note,
@@ -258,6 +297,7 @@ export function renderResourcesArticle(data = RESOURCES) {
         <div class="person-grid">
           ${commissioners.people.map(personCard).join("\n")}
         </div>
+        ${commissionerCopyBox(commissioners.people)}
         ${sourceLine(commissioners.sources)}
       </section>
 
