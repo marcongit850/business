@@ -357,12 +357,22 @@ test("the Issue Dashboard shows two default vote buttons beside the comment box 
   assert.match(html, /We should oppose this/);
   assert.match(html, /Share your thoughts with us/);
   assert.match(html, />Send comment</);
-  assert.match(html, /Results will show after 10 votes are in\./);
+  assert.match(html, /Results will show after 20% of our members' votes are in\./);
+  assert.equal(html.includes("Results will show after 10 votes are in"), false);
   assert.equal(html.includes("so far"), false);
+  assert.equal(html.includes("You can change your vote until voting closes."), false);
   assert.equal(html.includes("Vote to see how other members are leaning"), false);
-  assert.equal(html.includes("Involved 60%"), false);
-  assert.equal(html.includes('class="vote-tick'), false);
-  assert.equal(/\d+%/.test(html.replace(/<style>[\s\S]*?<\/style>/g, "")), false);
+  assert.match(html, /class="vote-sample-label">SAMPLE</);
+  assert.match(html, /We should support this: 55%/);
+  assert.match(html, /We should oppose this: 45%/);
+  assert.match(html, /Involved 60%/);
+  assert.match(html, /Formal stance 70%/);
+  assert.match(html, /class="vote-tick involved" style="left:60%"/);
+  assert.match(html, /class="vote-tick formal" style="left:70%"/);
+  assert.equal(html.includes("Involved: members"), false);
+  assert.equal(html.includes("Formal stance: we can speak"), false);
+  assert.equal(html.includes("Bea Voter"), false);
+  assert.equal(html.includes("bea@example.com"), false);
   assert.equal(/[\u2013\u2014]/.test(html), false);
   assert.match(html, /href="\/hub\/tourism\/issues">Issue Dashboard</);
 });
@@ -378,13 +388,16 @@ test("one vote per member, a new vote replaces the old one, and results stay hid
   let rows = await db.prepare("SELECT COUNT(*) AS n FROM issue_votes WHERE issue_id = ?").bind(ISSUE).first();
   assert.equal(rows.n, 3);
   let html = await dash(env, "bea");
-  assert.match(html, /Results will show after 10 votes are in\. 3 so far\./);
-  assert.match(html, /You can change your vote until voting closes\./);
+  assert.match(html, /Results will show after 20% of our members' votes are in\. You can change your vote until voting closes\./);
+  assert.equal(html.includes("so far"), false);
+  assert.equal(html.includes("3 so far"), false);
+  assert.match(html, /class="vote-sample-label">SAMPLE</);
+  assert.match(html, /We should support this: 55%/);
+  assert.match(html, /We should oppose this: 45%/);
   assert.match(html, /Your vote/);
   assert.match(html, /aria-pressed="true"/);
   assert.equal(html.includes("We should support this: 33%"), false);
-  assert.equal(html.includes("Involved 60%"), false);
-  assert.equal(html.includes('class="vote-tick'), false);
+  assert.equal(html.includes("We should oppose this: 67%"), false);
   assert.equal(html.includes("Involved: members"), false);
   assert.equal(html.includes("Formal stance: we can speak"), false);
   // change the vote any number of times; only the latest counts
@@ -396,7 +409,9 @@ test("one vote per member, a new vote replaces the old one, and results stay hid
   const stance = await db.prepare("SELECT stance FROM issue_votes WHERE issue_id = ? AND member_id = ?").bind(ISSUE, BEA).first();
   assert.equal(stance.stance, "oppose");
   html = await dash(env, "bea");
-  assert.match(html, /Results will show after 10 votes are in\. 3 so far\./);
+  assert.match(html, /Results will show after 20% of our members' votes are in\. You can change your vote until voting closes\./);
+  assert.equal(html.includes("so far"), false);
+  assert.match(html, /We should oppose this: 45%/);
   assert.equal(html.includes("We should oppose this: 100%"), false);
   for (const secret of ["Bea Voter", "bea@example.com", "Ada Flagger", "ada@example.com", "marc@whpinc.com"]) assert.equal(html.includes(secret), false, secret);
   const bad = await vote(env, "bea", "maybe");
@@ -413,12 +428,21 @@ test("members see percentages and levels only after 10 votes, and a member who h
   await vote(env, "admin", "oppose");
   const extras = await addApprovedMembers(db, 8);
   await addVotes(db, ISSUE, extras.slice(0, 6), "oppose");
-  // 9 votes: still hidden
+  const { RESULTS_VOTE_FLOOR } = await import("../src/issue-board.js");
+  assert.equal(RESULTS_VOTE_FLOOR, 10);
+  // 9 votes: still hidden, with the sample graph and no live count
   let html = await dash(env, "bea");
-  assert.match(html, /Results will show after 10 votes are in\. 9 so far\./);
-  assert.equal(html.includes("We should oppose this:"), false);
-  assert.equal(html.includes("Involved 60%"), false);
-  // 10th vote: results appear for a member who has voted
+  assert.match(html, /Results will show after 20% of our members' votes are in\./);
+  assert.match(html, /You can change your vote until voting closes\./);
+  assert.equal(html.includes("so far"), false);
+  assert.equal(html.includes("9 so far"), false);
+  assert.match(html, /class="vote-sample-label">SAMPLE</);
+  assert.match(html, /We should support this: 55%/);
+  assert.match(html, /We should oppose this: 45%/);
+  assert.equal(html.includes("We should support this: 11%"), false);
+  assert.equal(html.includes("We should oppose this: 89%"), false);
+  assert.equal(html.includes("Involved: members"), false);
+  // 10th vote: real results appear for a member who has voted, and the sample does not
   await addVotes(db, ISSUE, extras.slice(6, 7), "oppose");
   html = await dash(env, "bea");
   assert.match(html, /We should support this: 10%/);
@@ -427,8 +451,12 @@ test("members see percentages and levels only after 10 votes, and a member who h
   assert.match(html, /Formal stance 70%/);
   assert.match(html, /class="vote-tick involved" style="left:60%"/);
   assert.match(html, /Formal stance: we can speak at County Commission meetings/);
-  assert.equal(html.includes("Results will show after 10 votes are in"), false);
+  assert.equal(html.includes("SAMPLE"), false);
+  assert.equal(html.includes("We should support this: 55%"), false);
+  assert.equal(html.includes("We should oppose this: 45%"), false);
+  assert.equal(html.includes("Results will show after"), false);
   assert.equal(html.includes("10 so far"), false);
+  assert.equal(/\d+ so far/.test(html), false);
   for (const secret of ["Bea Voter", "bea@example.com", "Ada Flagger", "Voter 1", "voter1@example.com"]) assert.equal(html.includes(secret), false, secret);
   assert.equal(/10 votes|\b10 of\b/.test(html), false);
   // A member who has not voted still does not see the split, once 10 votes are in.
@@ -436,10 +464,13 @@ test("members see percentages and levels only after 10 votes, and a member who h
   await addVotes(db, ISSUE, extras.slice(7, 8), "oppose");
   html = await dash(env, "ada");
   assert.match(html, /Vote to see how other members are leaning/);
+  assert.equal(html.includes("SAMPLE"), false);
+  assert.equal(html.includes(": 55%"), false);
+  assert.equal(html.includes(": 45%"), false);
   assert.equal(html.includes("We should support this: 10%"), false);
   assert.equal(html.includes("We should oppose this: 90%"), false);
   assert.equal(html.includes("Formal stance: we can speak"), false);
-  assert.equal(html.includes("Results will show after 10 votes are in"), false);
+  assert.equal(html.includes("Results will show after"), false);
 });
 
 test("admin sees who voted which way, with counts, and members do not", async () => {
@@ -457,8 +488,21 @@ test("admin sees who voted which way, with counts, and members do not", async ()
   assert.match(admin, /Formal stance|Involved|No votes yet|Below/);
   const list = await (await call(env, "/admin/issues", { who: "admin" })).text();
   assert.match(list, /<th>Support \/ Oppose<\/th>/);
+  assert.equal(admin.includes("SAMPLE"), false);
+  assert.equal(admin.includes(": 55%"), false);
+  assert.equal(list.includes("SAMPLE"), false);
   const member = await dash(env, "bea");
-  assert.match(member, /Results will show after 10 votes are in\. 2 so far\./);
+  assert.match(member, /Results will show after 20% of our members' votes are in\. You can change your vote until voting closes\./);
+  assert.equal(member.includes("so far"), false);
+  assert.equal(member.includes("2 so far"), false);
+  assert.match(member, /class="vote-sample-label">SAMPLE</);
+  assert.match(member, /We should support this: 55%/);
+  assert.match(member, /We should oppose this: 45%/);
+  const waiting = await dash(env, "admin");
+  assert.match(waiting, /Results will show after 20% of our members' votes are in\./);
+  assert.equal(waiting.includes("You can change your vote until voting closes."), false);
+  assert.equal(waiting.includes("so far"), false);
+  assert.match(waiting, /class="vote-sample-label">SAMPLE</);
   assert.equal(member.includes("Support: 1"), false);
   assert.equal(member.includes("Voted: 2 of"), false);
   assert.equal(member.includes("Bea Voter"), false);
@@ -479,6 +523,8 @@ test("Involved at 60% and Formal stance at 70% of votes cast on the leading side
   assert.match(html, /Involved: members are weighing in/);
   assert.equal(html.includes("Formal stance: we can speak"), false);
   assert.match(html, /We should support this: 60%/);
+  assert.equal(html.includes("SAMPLE"), false);
+  assert.equal(html.includes(": 55%"), false);
   // flip 1 oppose to support: 7-3, 70% formal
   await db.prepare("UPDATE issue_votes SET stance = 'support' WHERE issue_id = ? AND member_id = ?").bind(ISSUE, extras[5]).run();
   html = await dash(env, "bea");
@@ -519,7 +565,9 @@ test("voting stops after the close date in Central Time, results stay, and no da
   assert.match(html, /Voting closed on Thursday, January 2, 2020\. Results are shown below\./);
   // Voting is closed, so results show even though only 2 votes were cast.
   assert.match(html, /We should support this: 50%/);
-  assert.equal(html.includes("Results will show after 10 votes are in"), false);
+  assert.equal(html.includes("Results will show after"), false);
+  assert.equal(html.includes("SAMPLE"), false);
+  assert.equal(html.includes(": 55%"), false);
   assert.match(html, /Past issues, voting closed/);
   assert.match(html, /disabled/);
   const late = await vote(env, "admin", "oppose");
