@@ -28,6 +28,17 @@ const CSS = `
   width: 100%; border: 1px solid var(--line); background: #fff; color: var(--navy);
   font: inherit; font-size: 16px; padding: 12px 14px;
 }
+.filters .name-search { flex: 1 1 240px; max-width: 420px; font-size: 18px; font-weight: 700; letter-spacing: 0; }
+.filters .name-search input { font-size: 18px; min-height: 48px; }
+.filters:has(.name-search) .button { min-height: 48px; font-size: 18px; }
+.list-pager { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; margin: 18px 0 4px; }
+.list-pager-status { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: 0; }
+.list-pager .button, .list-pager .list-pager-off {
+  display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
+  min-height: 48px; min-width: 128px; padding: 12px 18px;
+  font-size: 18px; font-weight: 700; letter-spacing: 0; text-transform: none; text-decoration: none;
+}
+.list-pager .list-pager-off { opacity: 0.45; }
 .stack textarea { min-height: 140px; resize: vertical; }
 .stack textarea.board-description { min-height: 280px; }
 .board-link-row { display: grid; gap: 10px; margin: 0 0 12px; }
@@ -985,7 +996,35 @@ function bulkApproveScript() {
 </script>`;
 }
 
-export function renderApplications({ session, network, status, rows, mailerNote, message = "", env } = {}) {
+export const ADMIN_LIST_PAGE_SIZE = 50;
+
+export function adminListHref(path, { network = "", status = "", sort = "", query = "", page = 1, notice = "" } = {}) {
+  const params = new URLSearchParams();
+  if (network) params.set("network", network);
+  if (status) params.set("status", status);
+  if (sort && sort !== "name") params.set("sort", sort);
+  if (query) params.set("q", query);
+  const pageNumber = Number(page) || 1;
+  if (pageNumber > 1) params.set("page", String(pageNumber));
+  if (notice) params.set("notice", notice);
+  const text = params.toString();
+  return text ? `${path}?${text}` : path;
+}
+
+function listPager({ path, network = "", status = "", sort = "", query = "", page = 1, pages = 1 }) {
+  const totalPages = Math.max(1, Number(pages) || 1);
+  const current = Math.min(Math.max(1, Number(page) || 1), totalPages);
+  const href = (target) => adminListHref(path, { network, status, sort, query, page: target });
+  const previous = current > 1
+    ? `<a class="button secondary" rel="prev" href="${escapeHtml(href(current - 1))}">Previous</a>`
+    : `<span class="button secondary list-pager-off" aria-disabled="true">Previous</span>`;
+  const next = current < totalPages
+    ? `<a class="button" rel="next" href="${escapeHtml(href(current + 1))}">Next</a>`
+    : `<span class="button list-pager-off" aria-disabled="true">Next</span>`;
+  return `<nav class="list-pager" aria-label="Pages">${previous}<p class="list-pager-status">Page ${current} of ${totalPages}</p>${next}</nav>`;
+}
+
+export function renderApplications({ session, network, status, rows, mailerNote, message = "", env, query = "", page = 1, pages = 1 } = {}) {
   const option = (value, current, label) => `<option value="${value}"${value === current ? " selected" : ""}>${label}</option>`;
   const pending = rows.some((row) => row.status === "pending");
   const bodyRows = rows.length
@@ -998,6 +1037,7 @@ export function renderApplications({ session, network, status, rows, mailerNote,
       </tr>`).join("")
     : `<tr><td colspan="5">No applications match these filters.</td></tr>`;
   const selectAll = `<label class="row-select"><input type="checkbox" data-select-pending${pending ? "" : " disabled"}><span class="select-all-label clip-label">Select all pending</span></label>`;
+  const pager = listPager({ path: "/admin", network, status, query, page, pages });
   return shell({
     env,
     title: "Applications · Walton County Business Leaders",
@@ -1020,13 +1060,17 @@ export function renderApplications({ session, network, status, rows, mailerNote,
           ${option("approved", status, "Approved")}
           ${option("denied", status, "Denied")}
         </select></label>
+        <label class="name-search">Name<input type="search" name="q" value="${escapeHtml(query || "")}" maxlength="80" autocomplete="off" placeholder="Type a name"></label>
         <button class="button" type="submit">Filter</button>
       </form>
       <form id="bulk-approve" method="post" action="/admin/applications/bulk-approve">
         <input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}">
         <input type="hidden" name="network" value="${escapeHtml(network || "")}">
         <input type="hidden" name="status" value="${escapeHtml(status || "")}">
+        <input type="hidden" name="q" value="${escapeHtml(query || "")}">
+        <input type="hidden" name="page" value="${Number(page) > 1 ? escapeHtml(String(page)) : ""}">
         <table class="hub-table bulk-apply"><thead><tr><th class="select-col">${selectAll}</th><th>Person</th><th>Network</th><th>Submitted</th><th>Status</th></tr></thead><tbody>${bodyRows}</tbody></table>
+        ${pager}
         <div class="bulk-bar"><button class="button" type="submit" data-approve-selected disabled>Approve selected</button></div>
       </form>
       ${bulkApproveScript()}`,
@@ -1108,16 +1152,12 @@ export function renderApplicationDetail({ session, application, fields, notes = 
   });
 }
 
-function memberListHref(network, sort) {
-  const params = new URLSearchParams();
-  if (network) params.set("network", network);
-  if (sort && sort !== "name") params.set("sort", sort);
-  const query = params.toString();
-  return query ? `/admin/members?${query}` : "/admin/members";
+function memberListHref(network, sort, query) {
+  return adminListHref("/admin/members", { network, sort, query });
 }
 
-function memberSortLink(label, sort, current, network) {
-  const href = memberListHref(network, sort);
+function memberSortLink(label, sort, current, network, query) {
+  const href = memberListHref(network, sort, query);
   const currentAttr = sort === current ? ` aria-current="true"` : "";
   return `<a class="text-link" href="${escapeHtml(href)}"${currentAttr}>${escapeHtml(label)}</a>`;
 }
@@ -1126,18 +1166,33 @@ function memberCountLabel(count) {
   return count === 1 ? "1 member" : `${count} members`;
 }
 
-export function renderMembers({ session, rows, sort = "name", network = "", message = "", env } = {}) {
+function memberSinceText(iso) {
+  const when = formatWhen(iso);
+  return when ? `${when} CT` : "";
+}
+
+function memberEmptyMessage(network, query) {
+  if (query && network) return "No members match that name in this network.";
+  if (query) return "No members match that name.";
+  if (network) return "No approved members in this network.";
+  return "No approved members yet.";
+}
+
+export function renderMembers({ session, rows, sort = "name", network = "", query = "", page = 1, pages = 1, total, message = "", env } = {}) {
   const option = (value, current, label) => `<option value="${value}"${value === current ? " selected" : ""}>${label}</option>`;
+  const count = total == null ? rows.length : Number(total) || 0;
   const bodyRows = rows.length
     ? rows.map((row) => `<tr>
         <td><a class="text-link" href="/admin/members/${escapeHtml(row.id)}">${escapeHtml(row.display_name)}</a><div class="meta">${escapeHtml(row.email)}</div></td>
         <td>${row.networks.map((item) => `<span class="pill">${escapeHtml(networkLabel(item))}</span>`).join(" ")}</td>
+        <td><span class="col-label">Member as of</span>${escapeHtml(memberSinceText(row.member_since))}</td>
         <td><span class="col-label">Logins</span>${escapeHtml(String(Number(row.login_count) || 0))}</td>
         <td><span class="col-label">Last login</span>${escapeHtml(formatLoginWhen(row.last_login_at))}</td>
         <td><span class="col-label">Points</span>${escapeHtml(String(Number(row.points) || 0))}</td>
       </tr>`).join("")
-    : `<tr><td colspan="5">${network ? "No approved members in this network." : "No approved members yet."}</td></tr>`;
+    : `<tr><td colspan="6">${escapeHtml(memberEmptyMessage(network, query))}</td></tr>`;
   const sortField = sort === "name" ? "" : `<input type="hidden" name="sort" value="${escapeHtml(sort)}">`;
+  const pager = listPager({ path: "/admin/members", network, sort, query, page, pages });
   return shell({
     env,
     title: "Members · Walton County Business Leaders",
@@ -1153,11 +1208,13 @@ export function renderMembers({ session, rows, sort = "name", network = "", mess
           ${option("builders", network, "Builders")}
           ${option("tourism", network, "Tourism")}
         </select></label>
+        <label class="name-search">Name<input type="search" name="q" value="${escapeHtml(query || "")}" maxlength="80" autocomplete="off" placeholder="Type a name"></label>
         ${sortField}
         <button class="button" type="submit">Filter</button>
       </form>
-      <p class="meta">${escapeHtml(memberCountLabel(rows.length))}</p>
-      <table class="hub-table"><thead><tr><th>${memberSortLink("Member", "name", sort, network)}</th><th>Networks</th><th>${memberSortLink("Logins", "logins", sort, network)}</th><th>${memberSortLink("Last login", "last", sort, network)}</th><th>Points</th></tr></thead><tbody>${bodyRows}</tbody></table>`,
+      <p class="meta">${escapeHtml(memberCountLabel(count))}</p>
+      <table class="hub-table"><thead><tr><th>${memberSortLink("Member", "name", sort, network, query)}</th><th>Networks</th><th>Member as of</th><th>${memberSortLink("Logins", "logins", sort, network, query)}</th><th>${memberSortLink("Last login", "last", sort, network, query)}</th><th>Points</th></tr></thead><tbody>${bodyRows}</tbody></table>
+      ${pager}`,
   });
 }
 
