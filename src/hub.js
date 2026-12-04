@@ -16,6 +16,8 @@ import {
   renderMemberItem,
   renderMembers,
   renderMessage,
+  ADMIN_LIST_PAGE_SIZE,
+  adminListHref,
   renderNetworkHub,
   renderLogin,
   renderPreview,
@@ -632,9 +634,39 @@ async function adminRoutes(request, env, db, url, page, redirect) {
   return page(renderMessage({ env, title: "Not found", message: "That page is not available.", session, admin: true }), 404);
 }
 
+function listQuery(value) {
+  return String(value ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 80);
+}
+
+function listPageNumber(value) {
+  const page = Number.parseInt(String(value ?? ""), 10);
+  if (!Number.isFinite(page) || page < 1) return 1;
+  return Math.min(page, 10000);
+}
+
+function pageWindow(total, requested, size = ADMIN_LIST_PAGE_SIZE) {
+  const count = Math.max(0, Number(total) || 0);
+  const pages = Math.max(1, Math.ceil(count / size) || 1);
+  const page = Math.min(listPageNumber(requested), pages);
+  return { page, pages, total: count, size, offset: (page - 1) * size };
+}
+
+const APPLICATION_LIST_WHERE = `WHERE (? = '' OR a.network = ?) AND (? = '' OR a.status = ?)
+  AND (? = '' OR instr(lower(a.name), ?) > 0 OR instr(lower(a.email), ?) > 0)`;
+
+function applicationListBinds(network, status, query) {
+  const needle = listQuery(query).toLowerCase();
+  return [network, network, status, status, needle, needle, needle];
+}
+
 async function listApplications(env, db, url, session, page) {
   const network = ["business", "builders", "tourism"].includes(url.searchParams.get("network")) ? url.searchParams.get("network") : "";
   const status = ["pending", "approved", "denied"].includes(url.searchParams.get("status")) ? url.searchParams.get("status") : "";
+  const query = listQuery(url.searchParams.get("q"));
+  const requested = listPageNumber(url.searchParams.get("page"));
+  const binds = applicationListBinds(network, status, query);
+  const countRow = await db.prepare(`SELECT COUNT(*) AS n FROM applications a ${APPLICATION_LIST_WHERE}`).bind(...binds).first();
+  const window = pageWindow(Number(countRow?.n) || 0, requested);
   const result = await db.prepare(`SELECT a.id, a.network, a.name, a.email, a.submitted_at, a.status,
       (
         SELECT GROUP_CONCAT(ms.network, ',')
@@ -643,8 +675,9 @@ async function listApplications(env, db, url, session, page) {
         WHERE lower(m.email) = lower(a.email)
       ) AS member_networks
     FROM applications a
-    WHERE (? = '' OR a.network = ?) AND (? = '' OR a.status = ?)
-    ORDER BY a.submitted_at DESC LIMIT 200`).bind(network, network, status, status).all();
+    ${APPLICATION_LIST_WHERE}
+    ORDER BY a.submitted_at DESC, a.id ASC
+    LIMIT ? OFFSET ?`).bind(...binds, window.size, window.offset).all();
   const rows = (result.results || []).map((row) => ({
     ...row,
     member_networks: String(row.member_networks || "").split(",").map((item) => item.trim()).filter(Boolean),
@@ -652,7 +685,18 @@ async function listApplications(env, db, url, session, page) {
   const notes = [];
   if (!String(env.MAILERLITE_API_KEY || "").trim()) notes.push("MailerLite not configured.");
   const message = String(url.searchParams.get("notice") || "").trim().slice(0, 2000);
-  return page(renderApplications({ env, session, network, status, rows, mailerNote: notes.join(" "), message }));
+  return page(renderApplications({
+    env,
+    session,
+    network,
+    status,
+    query,
+    page: window.page,
+    pages: window.pages,
+    rows,
+    mailerNote: notes.join(" "),
+    message,
+  }));
 }
 
 async function listIdeasPage(db, session, url, page, env) {
@@ -1146,13 +1190,8 @@ function bulkApproveNotice({ approved, skipped, failed }) {
   return parts.join(" ");
 }
 
-function applicationsReturn({ network = "", status = "", notice = "" } = {}) {
-  const params = new URLSearchParams();
-  if (network) params.set("network", network);
-  if (status) params.set("status", status);
-  if (notice) params.set("notice", notice);
-  const query = params.toString();
-  return query ? `/admin?${query}` : "/admin";
+function applicationsReturn({ network = "", status = "", query = "", page = 1, notice = "" } = {}) {
+  return adminListHref("/admin", { network, status, query, page, notice });
 }
 
 function postedFilter(form, name, allowed) {
@@ -1166,8 +1205,10 @@ async function bulkApproveApplications(request, env, db, session, page, redirect
   if (!(await csrfOk(session, form))) return page(renderMessage({ env, title: "Form expired", message: "The form expired. Reload the page and try again.", session, admin: true }), 403);
   const network = postedFilter(form, "network", ["business", "builders", "tourism"]);
   const status = postedFilter(form, "status", ["pending", "approved", "denied"]);
+  const query = listQuery(form.get("q"));
+  const listPage = listPageNumber(form.get("page"));
   const ids = selectedApplicationIds(form);
-  if (!ids.length) return redirect(applicationsReturn({ network, status, notice: "Select at least one application." }));
+  if (!ids.length) return redirect(applicationsReturn({ network, status, query, page: listPage, notice: "Select at least one application." }));
   let approved = 0;
   let skipped = 0;
   const failed = [];
@@ -1185,7 +1226,7 @@ async function bulkApproveApplications(request, env, db, session, page, redirect
       failed.push(applicantLabel(application));
     }
   }
-  return redirect(applicationsReturn({ network, status, notice: bulkApproveNotice({ approved, skipped, failed }) }));
+  return redirect(applicationsReturn({ network, status, query, page: listPage, notice: bulkApproveNotice({ approved, skipped, failed }) }));
 }
 
 async function approveApplication(env, db, application, reviewer, form) {
@@ -1343,11 +1384,18 @@ async function loadMemberRows(db, withLogins) {
   return (result.results || []).map((row) => ({
     id: row.id,
     email: row.email,
+    name: row.name || "",
     display_name: row.profile_name || row.name || row.email,
     networks: String(row.networks || "").split(",").filter(Boolean).sort(),
     login_count: Number(row.login_count) || 0,
     last_login_at: row.last_login_at || "",
   }));
+}
+
+function memberMatchesName(row, query) {
+  const needle = listQuery(query).toLowerCase();
+  if (!needle) return true;
+  return [row.display_name, row.name, row.email].some((value) => String(value || "").toLowerCase().includes(needle));
 }
 
 function sortMemberRows(rows, sort) {
@@ -1375,6 +1423,8 @@ async function listMembers(db, session, page, url, env) {
   const requested = String(url?.searchParams?.get("sort") || "");
   const sort = requested === "logins" || requested === "last" ? requested : "name";
   const network = networkId(url?.searchParams?.get("network"));
+  const query = listQuery(url?.searchParams?.get("q"));
+  const requestedPage = listPageNumber(url?.searchParams?.get("page"));
   let rows;
   try {
     rows = await loadMemberRows(db, true);
@@ -1383,13 +1433,19 @@ async function listMembers(db, session, page, url, env) {
     rows = await loadMemberRows(db, false);
   }
   const shown = network ? rows.filter((row) => row.networks.includes(network)) : rows;
+  const matched = sortMemberRows(shown.filter((row) => memberMatchesName(row, query)), sort);
+  const window = pageWindow(matched.length, requestedPage);
   const totals = await pointsTotals(db);
-  const withPoints = sortMemberRows(shown, sort).map((row) => ({ ...row, points: totals.get(row.id) || 0 }));
+  const withPoints = matched.slice(window.offset, window.offset + window.size).map((row) => ({ ...row, points: totals.get(row.id) || 0 }));
   return page(renderMembers({ env, 
     session,
     rows: withPoints,
     sort,
     network,
+    query,
+    page: window.page,
+    pages: window.pages,
+    total: window.total,
     message: url ? removedMemberMessage(url) : "",
   }));
 }
