@@ -1675,11 +1675,38 @@ const BOARD_CSS = `
   main.board-page .board-vote .button[disabled] { opacity: 0.7; cursor: not-allowed; }
   .vote-graph { position: relative; margin-top: 10px; }
   main.board-page .board-item .vote-sample-label { display: inline-block; margin: 0 0 8px; font-size: 16px; font-weight: 800; letter-spacing: 0.04em; color: #6a4b00; background: #fff4d6; border-radius: 8px; padding: 4px 10px; }
-  .vote-scale { position: relative; height: 28px; margin: 0 0 2px; }
+  .vote-scale { position: relative; z-index: 2; height: 28px; margin: 0 0 2px; }
   .vote-scale .vote-mark { position: absolute; top: 0; bottom: 0; width: 0; }
   .vote-mark-label { position: absolute; top: 0; font-size: 15px; font-weight: 800; color: #001840; line-height: 1.2; white-space: nowrap; }
   .vote-mark.involved .vote-mark-label { right: 6px; text-align: right; }
   .vote-mark.formal .vote-mark-label { left: 6px; text-align: left; }
+  .vote-help { display: inline-block; position: relative; margin-left: 4px; vertical-align: -3px; }
+  .vote-help summary {
+    display: inline-flex; align-items: center; justify-content: center; position: relative;
+    width: 18px; height: 18px; padding: 0; border: 1.5px solid #001840; border-radius: 50%;
+    background: #fff; color: #001840; font: inherit; font-size: 12px; font-weight: 800; line-height: 1;
+    list-style: none; cursor: pointer;
+  }
+  .vote-help summary::-webkit-details-marker { display: none; }
+  .vote-help summary::marker { content: ""; }
+  .vote-help summary::before { content: ""; position: absolute; inset: -8px; }
+  .vote-help summary:focus-visible { outline: 2px solid #001840; outline-offset: 2px; }
+  .vote-help[open] summary { background: #001840; color: #fff; }
+  .vote-help-text {
+    display: none; position: absolute; z-index: 3; top: calc(100% + 34px); right: 0;
+    width: min(16rem, 56vw); box-sizing: border-box; margin: 0; padding: 10px 12px;
+    background: #fff; color: #001840; border: 2px solid #001840; border-radius: 10px;
+    box-shadow: 0 8px 24px rgba(0, 24, 64, 0.18);
+    font-size: 15px; font-weight: 600; line-height: 1.35; letter-spacing: 0;
+    text-align: left; white-space: normal;
+  }
+  .vote-help-text::before { content: ""; position: absolute; left: 0; right: 0; top: -40px; height: 40px; }
+  details.vote-help:hover::details-content,
+  details.vote-help:has(summary:focus-visible)::details-content,
+  details.vote-help[open]::details-content { display: block; content-visibility: visible; }
+  .vote-help:hover .vote-help-text,
+  .vote-help:has(summary:focus-visible) .vote-help-text,
+  .vote-help[open] .vote-help-text { display: block; }
   .vote-results { margin: 0; padding: 0; list-style: none; display: grid; gap: 14px; }
   main.board-page .vote-results li { font-size: 20px; font-weight: 700; }
   main.board-page .vote-pct { margin: 0 0 6px; }
@@ -1693,6 +1720,8 @@ const BOARD_CSS = `
     .vote-mark-label { font-size: 15px; }
     .vote-mark.involved .vote-mark-label { top: 0; }
     .vote-mark.formal .vote-mark-label { top: 22px; left: auto; right: 0; text-align: right; }
+    .vote-mark.involved .vote-help-text { top: 70px; }
+    .vote-mark.formal .vote-help-text { top: 48px; }
   }
   main.board-page .board-note { font-size: 18px; color: #4a5563; margin: 10px 0 0; }
   .board-split .board-comment { margin-top: 0; }
@@ -1729,21 +1758,29 @@ function boardVoteButton(network, session, issue, stance, label) {
         </form>`;
 }
 
+function thresholdHelp(label, text) {
+  return `<details class="vote-help" name="vote-threshold"><summary aria-label="What ${escapeHtml(label)} means">?</summary><span class="vote-help-text">${escapeHtml(text)}</span></details>`;
+}
+
 function voteThresholdMarks() {
   const involved = Math.round(INVOLVED_SHARE * 100);
   const formal = Math.round(FORMAL_SHARE * 100);
+  const involvedLabel = `Involved ${involved}%`;
+  const formalLabel = `Formal stance ${formal}%`;
+  const involvedText = `When ${involved}% or more of the votes cast are on one side, the issue is marked Involved, meaning members are weighing in.`;
+  const formalText = `When ${formal}% or more of the votes cast are on one side, the network can take a formal stance and speak at Board of County Commissioners meetings.`;
   const ticks = `<i class="vote-tick involved" style="left:${involved}%"></i><i class="vote-tick formal" style="left:${formal}%"></i>`;
-  const scale = `<div class="vote-scale" aria-hidden="true">
-        <span class="vote-mark involved" style="left:${involved}%"><span class="vote-mark-label">Involved ${involved}%</span></span>
-        <span class="vote-mark formal" style="left:${formal}%"><span class="vote-mark-label">Formal stance ${formal}%</span></span>
+  const scale = `<div class="vote-scale">
+        <div class="vote-mark involved" style="left:${involved}%"><div class="vote-mark-label">${involvedLabel}${thresholdHelp(involvedLabel, involvedText)}</div></div>
+        <div class="vote-mark formal" style="left:${formal}%"><div class="vote-mark-label">${formalLabel}${thresholdHelp(formalLabel, formalText)}</div></div>
       </div>`;
   return { involved, formal, ticks, scale };
 }
 
 // Example split for the sample graph shown while results are still hidden.
-// These are not live votes. 55/45 stays under the 60% Involved mark.
-const SAMPLE_SUPPORT_PCT = 55;
-const SAMPLE_OPPOSE_PCT = 45;
+// These are not live votes. They add up to 100.
+const SAMPLE_SUPPORT_PCT = 95;
+const SAMPLE_OPPOSE_PCT = 5;
 
 function voteGraph({ supportLabel, opposeLabel, support, oppose, sample = false }) {
   const marks = voteThresholdMarks();
@@ -1859,7 +1896,16 @@ export function renderIssueBoard({ session, admin, network, also = [], issues = 
       ${summary}
       ${notice(message)}
       ${list}
-      <p style="margin-top:32px"><a class="button secondary" href="/hub/${escapeHtml(network)}/flag">${escapeHtml(ACTION_COPY.flagTitle)}</a> <a class="text-link" href="/hub/${escapeHtml(network)}" style="margin-left:14px">Back to the hub</a></p>`,
+      <p style="margin-top:32px"><a class="button secondary" href="/hub/${escapeHtml(network)}/flag">${escapeHtml(ACTION_COPY.flagTitle)}</a> <a class="text-link" href="/hub/${escapeHtml(network)}" style="margin-left:14px">Back to the hub</a></p>
+      <script>
+      document.addEventListener("click", (event) => {
+        const target = event.target;
+        const help = target && target.closest ? target.closest(".vote-help") : null;
+        document.querySelectorAll("details.vote-help[open]").forEach((item) => {
+          if (item !== help) item.open = false;
+        });
+      });
+      </script>`,
   });
 }
 
