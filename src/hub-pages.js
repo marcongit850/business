@@ -1674,6 +1674,7 @@ const BOARD_CSS = `
   main.board-page .board-vote .button .your-vote { display: block; font-size: 16px; font-weight: 700; margin-top: 2px; }
   main.board-page .board-vote .button[disabled] { opacity: 0.7; cursor: not-allowed; }
   .vote-graph { position: relative; margin-top: 10px; }
+  main.board-page .board-item .vote-sample-label { display: inline-block; margin: 0 0 8px; font-size: 16px; font-weight: 800; letter-spacing: 0.04em; color: #6a4b00; background: #fff4d6; border-radius: 8px; padding: 4px 10px; }
   .vote-scale { position: relative; height: 28px; margin: 0 0 2px; }
   .vote-scale .vote-mark { position: absolute; top: 0; bottom: 0; width: 0; }
   .vote-mark-label { position: absolute; top: 0; font-size: 15px; font-weight: 800; color: #001840; line-height: 1.2; white-space: nowrap; }
@@ -1739,30 +1740,41 @@ function voteThresholdMarks() {
   return { involved, formal, ticks, scale };
 }
 
+// Example split for the sample graph shown while results are still hidden.
+// These are not live votes. 55/45 stays under the 60% Involved mark.
+const SAMPLE_SUPPORT_PCT = 55;
+const SAMPLE_OPPOSE_PCT = 45;
+
+function voteGraph({ supportLabel, opposeLabel, support, oppose, sample = false }) {
+  const marks = voteThresholdMarks();
+  const sampleNote = sample ? "Sample. " : "";
+  const row = (label, pct, kind) => `<li>
+        <p class="vote-pct">${escapeHtml(label)}: ${pct}%</p>
+        <div class="vote-track">
+          <div class="vote-bar ${kind}" role="img" aria-label="${sampleNote}${escapeHtml(label)} ${pct} percent. Involved at ${marks.involved} percent, Formal stance at ${marks.formal} percent"><span style="width:${pct}%"></span></div>
+          ${marks.ticks}
+        </div>
+      </li>`;
+  const sampleLabel = sample ? `<p class="vote-sample-label">SAMPLE</p>` : "";
+  return `<div class="vote-graph${sample ? " vote-sample" : ""}">
+        ${sampleLabel}${marks.scale}
+        <ul class="vote-results">${row(supportLabel, support, "support")}${row(opposeLabel, oppose, "oppose")}</ul>
+      </div>`;
+}
+
 function boardResults(issue) {
   if (!issue.percents) {
     if (issue.closed) return `<p class="board-note">Voting is closed. No votes were cast.</p>`;
     const votes = Number(issue.votes) || 0;
     if (votes < RESULTS_VOTE_FLOOR) {
-      const soFar = votes ? ` ${votes} so far.` : "";
       const change = issue.stance ? " You can change your vote until voting closes." : "";
-      return `<p class="board-note">Results will show after ${RESULTS_VOTE_FLOOR} votes are in.${soFar}${change}</p>`;
+      return `<p class="board-note">Results will show after 20% of our members' votes are in.${change}</p>
+        ${voteGraph({ supportLabel: issue.labels.support, opposeLabel: issue.labels.oppose, support: SAMPLE_SUPPORT_PCT, oppose: SAMPLE_OPPOSE_PCT, sample: true })}`;
     }
     return `<p class="board-note">Vote to see how other members are leaning. You can change your vote until voting closes.</p>`;
   }
   const { support, oppose } = issue.percents;
-  const marks = voteThresholdMarks();
-  const row = (label, pct, kind) => `<li>
-        <p class="vote-pct">${escapeHtml(label)}: ${pct}%</p>
-        <div class="vote-track">
-          <div class="vote-bar ${kind}" role="img" aria-label="${escapeHtml(label)} ${pct} percent. Involved at ${marks.involved} percent, Formal stance at ${marks.formal} percent"><span style="width:${pct}%"></span></div>
-          ${marks.ticks}
-        </div>
-      </li>`;
-  return `<div class="vote-graph">
-        ${marks.scale}
-        <ul class="vote-results">${row(issue.labels.support, support, "support")}${row(issue.labels.oppose, oppose, "oppose")}</ul>
-      </div>
+  return `${voteGraph({ supportLabel: issue.labels.support, opposeLabel: issue.labels.oppose, support, oppose })}
         <p class="board-note">Percentages of the votes cast so far. Names and vote counts are never shown.${issue.closed ? "" : " You can change your vote until voting closes."}</p>`;
 }
 
