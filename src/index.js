@@ -9,6 +9,7 @@ import { HUB_ASSET_PREFIX, isTourismHost, requestPinnedNetwork, rewriteCssAssetU
 import { loginNetworkFromUrl } from "./networks.js";
 import { normalizeReferralCode } from "./points.js";
 import { escapeHtml, safeReturnPath } from "./text.js";
+import { renderResourcesPage, resourcesJson, withResourcesNav } from "./resources.js";
 import { renderWhyWeExistPage } from "./why-we-exist.js";
 import {
   applyJoinQuestions,
@@ -75,7 +76,7 @@ function pageHeaders(type) {
 }
 
 function html(body) {
-  return new Response(withMemberHubLink(withGuidelinesFooter(body, BUSINESS_SITE)), { headers: pageHeaders("text/html; charset=utf-8") });
+  return new Response(withMemberHubLink(withGuidelinesFooter(withResourcesNav(body), BUSINESS_SITE)), { headers: pageHeaders("text/html; charset=utf-8") });
 }
 
 function text(status, body) {
@@ -127,7 +128,7 @@ async function sendMail(env, replyTo, subject, body) {
 const CANONICAL_ORIGIN = "https://waltonleaders.org";
 const WWW_HOST = "www.waltonleaders.org";
 const ROBOTS_TXT = "User-agent: *\nAllow: /\nDisallow: /login\nDisallow: /admin\nDisallow: /hub\nDisallow: /received\n\nSitemap: https://waltonleaders.org/sitemap.xml\n";
-const SITEMAP_XML = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n  <url><loc>https://waltonleaders.org/</loc></url>\n  <url><loc>https://waltonleaders.org/join</loc></url>\n  <url><loc>https://waltonleaders.org/our-why</loc></url>\n  <url><loc>https://waltonleaders.org/member-guidelines</loc></url>\n</urlset>\n";
+const SITEMAP_XML = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n  <url><loc>https://waltonleaders.org/</loc></url>\n  <url><loc>https://waltonleaders.org/join</loc></url>\n  <url><loc>https://waltonleaders.org/our-why</loc></url>\n  <url><loc>https://waltonleaders.org/member-guidelines</loc></url>\n  <url><loc>https://waltonleaders.org/resources</loc></url>\n</urlset>\n";
 
 
 function isLoopback(hostname) {
@@ -306,6 +307,25 @@ export default {
       return Response.redirect(`${CANONICAL_ORIGIN}/our-why`, 301);
     }
     if (path === "/our-why" || path === "/our-why.html") return html(request.method === "HEAD" ? null : WHY_WE_EXIST);
+    if (path === "/resources.json") {
+      return new Response(request.method === "HEAD" ? null : resourcesJson(), {
+        headers: {
+          ...HEADERS,
+          "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": "public, max-age=3600",
+          "Access-Control-Allow-Origin": "*",
+        },
+      });
+    }
+    if (path === "/resources" || path === "/resources.html") {
+      const page = renderResourcesPage(JOIN, {
+        name: "Walton County Business Leaders",
+        origin: CANONICAL_ORIGIN,
+        joinTitle: "Request membership · Walton County Business Leaders",
+        joinDescription: "Request membership in Walton County Business Leaders. Membership is free and applications are reviewed before anyone is added.",
+      });
+      return html(request.method === "HEAD" ? null : page);
+    }
     if (path === "/member-guidelines" || path === "/member-guidelines.html") return html(request.method === "HEAD" ? null : MEMBER_GUIDELINES);
     const pinned = requestPinnedNetwork(request, env);
     let loginNetwork = loginNetworkFromUrl(url);

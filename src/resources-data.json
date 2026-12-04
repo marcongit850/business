@@ -1,0 +1,396 @@
+{
+  "kind": "walton-county-resources",
+  "version": 1,
+  "intro": "Official Walton County meetings, the county budget, commissioner contacts, and boards.",
+  "meetings": {
+    "heading": "Meetings and agendas",
+    "intro": "Agendas, minutes, and the county's list of meeting types are on the county CivicWeb portal. Upcoming dates are on the county calendar. The Board's written meeting procedures are a separate county document.",
+    "links": [
+      {
+        "label": "CivicWeb portal for agendas and meeting documents",
+        "url": "https://walton.civicweb.net/Portal/",
+        "detail": "The county site links here for video and meetings. Calendar entries point to agenda packets on this portal."
+      },
+      {
+        "label": "CivicWeb list of meeting types",
+        "url": "https://walton.civicweb.net/Portal/MeetingTypeList.aspx",
+        "detail": "The county's own names and descriptions for public meeting types."
+      },
+      {
+        "label": "County calendar",
+        "url": "https://www.mywaltonfl.gov/Calendar.aspx",
+        "detail": "Upcoming county meetings on mywaltonfl.gov."
+      },
+      {
+        "label": "Board of County Commissioners meeting procedures",
+        "url": "https://www.mywaltonfl.gov/DocumentCenter/View/44599/2025-85---Meeting-Procedures",
+        "detail": "Resolution 2025-85. Rules for regular meetings, workshops, and other Board meetings."
+      }
+    ],
+    "types": [
+      {
+        "name": "Board of County Commissioners",
+        "summary": "The Board of County Commissioners is elected at large. A member qualifies in a district and must live in that district. There is an agenda for every Board meeting. The official agenda is published at 1:00 p.m. on the Thursday before the following week's regular meeting.",
+        "sourceLabel": "CivicWeb meeting type and the meeting procedures resolution",
+        "sourceUrl": "https://walton.civicweb.net/Portal/MeetingInformation.aspx?type=10"
+      },
+      {
+        "name": "BCC Public Workshop",
+        "summary": "A properly noticed workshop may be held with fewer than three commissioners present. The Board does not take action unless at least three members are present. Public comment time may be relaxed at a public workshop, and the Board announces that at the meeting.",
+        "sourceLabel": "CivicWeb meeting type and the meeting procedures resolution",
+        "sourceUrl": "https://walton.civicweb.net/Portal/MeetingInformation.aspx?type=41"
+      },
+      {
+        "name": "Special Meeting for Executive Session",
+        "summary": "Any Board meeting besides the regularly scheduled meetings follows the same meeting procedures. County notices for particular executive sessions describe those sessions as closed under Florida Statutes section 286.011(8).",
+        "sourceLabel": "CivicWeb meeting type list",
+        "sourceUrl": "https://walton.civicweb.net/Portal/MeetingInformation.aspx?type=52"
+      },
+      {
+        "name": "Planning Commission",
+        "summary": "The Planning Commission has the powers, duties, and responsibilities set out in Chapter 163 of the Florida Statutes, as amended. It makes recommendations to the Board of County Commissioners on major development applications and on amendments to the Comprehensive Plan and the Land Development Code.",
+        "sourceLabel": "CivicWeb meeting type",
+        "sourceUrl": "https://walton.civicweb.net/Portal/MeetingInformation.aspx?type=17"
+      },
+      {
+        "name": "Zoning Board of Adjustments",
+        "summary": "Seven members, appointed by the commissioners for overlapping terms of three years. The board hears appeals when someone alleges an error by an administrative official enforcing the Land Development Code, considers variance applications, and considers conditional use applications.",
+        "sourceLabel": "CivicWeb meeting type",
+        "sourceUrl": "https://walton.civicweb.net/Portal/MeetingInformation.aspx?type=22"
+      },
+      {
+        "name": "Technical Review Committee",
+        "summary": "Established by Ordinance 91-04 to the Land Development Code. The committee reviews technical details after a project is submitted. Members review the plans and bring comments to the meeting, then vote on whether the project moves forward or needs substantial changes and another review.",
+        "sourceLabel": "CivicWeb meeting type",
+        "sourceUrl": "https://walton.civicweb.net/Portal/MeetingInformation.aspx?type=21"
+      },
+      {
+        "name": "Affordable Housing Advisory Committee",
+        "summary": "Meets on the first Wednesday of each month at 10:00 a.m. in the Freeport large conference room. Works with the Emerald Coast Regional Council on the State Housing Initiatives Partnership program under Florida Statutes section 420.907. Reviews program budgets, the Annual Housing Assistance Plan, funds returned to the program, and other program matters.",
+        "sourceLabel": "CivicWeb meeting type",
+        "sourceUrl": "https://walton.civicweb.net/Portal/MeetingInformation.aspx?type=33"
+      },
+      {
+        "name": "TDC Destination Improvement Committee",
+        "summary": "Gives feedback on capital improvement projects, visitor center renovation, South Walton signage, safety, public parks, and paths. The goal is a uniform, high quality standard for South Walton beaches and beach amenities, and the committee gives input on beach improvement projects.",
+        "sourceLabel": "CivicWeb meeting type",
+        "sourceUrl": "https://walton.civicweb.net/Portal/MeetingInformation.aspx?type=25"
+      },
+      {
+        "name": "Coastal Dune Lakes Advisory Board",
+        "summary": "Residents and partners with Walton County who work to protect the health and environmental integrity of the county's coastal dune lakes and to give recommendations to the Board of County Commissioners. The board monitors the watersheds and the Coastal Dune Lake Protection Zones of 15 coastal dune lakes.",
+        "sourceLabel": "County Coastal Dune Lakes page",
+        "sourceUrl": "https://www.mywaltonfl.gov/97/Coastal-Dune-Lakes"
+      }
+    ],
+    "otherTypes": [
+      {
+        "name": "Planning Public Workshop",
+        "summary": "",
+        "sourceUrl": "https://walton.civicweb.net/Portal/MeetingTypeList.aspx"
+      },
+      {
+        "name": "Code Compliance Public Workshop",
+        "summary": "",
+        "sourceUrl": "https://walton.civicweb.net/Portal/MeetingTypeList.aspx"
+      },
+      {
+        "name": "Environmental Services Public Workshop",
+        "summary": "",
+        "sourceUrl": "https://walton.civicweb.net/Portal/MeetingTypeList.aspx"
+      },
+      {
+        "name": "TDC Public Workshop",
+        "summary": "",
+        "sourceUrl": "https://walton.civicweb.net/Portal/MeetingTypeList.aspx"
+      },
+      {
+        "name": "Tourist Development Council - Special Meeting",
+        "summary": "",
+        "sourceUrl": "https://walton.civicweb.net/Portal/MeetingTypeList.aspx"
+      },
+      {
+        "name": "QJ Special Magistrate",
+        "summary": "",
+        "sourceUrl": "https://walton.civicweb.net/Portal/MeetingTypeList.aspx"
+      },
+      {
+        "name": "Code Compliance Hearings",
+        "summary": "A code enforcement special magistrate conducts hearings on whether there is a violation of the Land Development Code or the Code of Ordinances, and may impose fines, costs, and liens. The special magistrate must be a licensed Florida attorney.",
+        "sourceUrl": "https://walton.civicweb.net/Portal/MeetingTypeList.aspx"
+      },
+      {
+        "name": "Contractor Competency Board",
+        "summary": "Reviews applications for a certificate of competency, decides who qualifies for a contractor license, and investigates complaints under Ordinance 2003-16 and Chapter 489 of the Florida Statutes.",
+        "sourceUrl": "https://walton.civicweb.net/Portal/MeetingTypeList.aspx"
+      },
+      {
+        "name": "Design Review Board",
+        "summary": "Seven members appointed by the Board of County Commissioners. Created at the August 25, 1997 regular workshop. Reviews development applications for design review under Land Development Code Chapter 6 for the county's designated scenic corridors.",
+        "sourceUrl": "https://walton.civicweb.net/Portal/MeetingTypeList.aspx"
+      },
+      {
+        "name": "Library Advisory Board",
+        "summary": "Reviews library administration policies, advises the library director on services, and takes part in hiring a library director when that job is open.",
+        "sourceUrl": "https://walton.civicweb.net/Portal/MeetingTypeList.aspx"
+      },
+      {
+        "name": "Tourist Development Council",
+        "summary": "Strengthens Walton County in the tourism marketplace, increases the tourism economy, and manages the beaches as a primary attraction.",
+        "sourceUrl": "https://walton.civicweb.net/Portal/MeetingTypeList.aspx"
+      },
+      {
+        "name": "TDC Marketing and Communications Committee",
+        "summary": "Gives feedback on marketing and communications so those efforts support the local tourism economy and the South Walton brand.",
+        "sourceUrl": "https://walton.civicweb.net/Portal/MeetingTypeList.aspx"
+      },
+      {
+        "name": "Transportation Advisory Committee",
+        "summary": "",
+        "sourceUrl": "https://walton.civicweb.net/Portal/MeetingTypeList.aspx"
+      }
+    ]
+  },
+  "budget": {
+    "heading": "County budget",
+    "summary": "Final county budgets from 2010 through the 2027 final budget.",
+    "label": "Final County Budget Publications",
+    "url": "https://www.mywaltonfl.gov/260/Budget-Publications"
+  },
+  "commissioners": {
+    "heading": "County commissioners",
+    "intro": "",
+    "sources": [
+      {
+        "label": "Commissioners page",
+        "url": "https://www.mywaltonfl.gov/112/Commissioners"
+      },
+      {
+        "label": "CivicWeb Board member list",
+        "url": "https://walton.civicweb.net/portal/members.aspx?id=10"
+      }
+    ],
+    "people": [
+      {
+        "name": "Dan Curry",
+        "district": "District 1",
+        "role": "Chairman",
+        "office": "902 FL-20 East, Unit 112, Freeport, FL 32439",
+        "phone": "(850) 835-4860",
+        "email": "dan.curry@mywaltonfl.gov"
+      },
+      {
+        "name": "Warren Whitaker",
+        "district": "District 2",
+        "role": "",
+        "office": "444 Triple G Road, DeFuniak Springs, FL 32433",
+        "phone": "(850) 892-4020",
+        "email": "w.whitaker@mywaltonfl.gov"
+      },
+      {
+        "name": "Jim Bagby",
+        "district": "District 4",
+        "role": "Vice Chairman",
+        "office": "31 Coastal Centre Blvd., Santa Rosa Beach, FL 32459",
+        "phone": "(850) 835-4834",
+        "email": "jim.bagby@mywaltonfl.gov"
+      },
+      {
+        "name": "Tony Anderson",
+        "district": "District 5",
+        "role": "",
+        "office": "70 Logan Lane, Santa Rosa Beach, FL 32459",
+        "phone": "(850) 231-2978",
+        "email": "tony.anderson@mywaltonfl.gov"
+      }
+    ]
+  },
+  "boards": {
+    "heading": "Boards and committees",
+    "intro": "",
+    "items": [
+      {
+        "name": "TDC Destination Improvement Committee",
+        "nameNote": "",
+        "summary": "Gives feedback on capital improvement projects, visitor center renovation, South Walton signage, safety, public parks, and paths. The goal is a uniform, high quality standard for South Walton beaches and beach amenities, and the committee gives input on beach improvement projects.",
+        "sources": [
+          {
+            "label": "CivicWeb meeting type and member list",
+            "url": "https://walton.civicweb.net/portal/members.aspx?id=25"
+          },
+          {
+            "label": "Tourism Department page",
+            "url": "https://www.mywaltonfl.gov/162/Tourism-Department"
+          }
+        ],
+        "members": [
+          {"name": "Amy Wise-Coble", "role": "TDC Council Member", "term": "Jul 01 2026 - Jun 30 2028"},
+          {"name": "Lacie Wagner", "role": "South Walton Turtle Watch", "term": "Jul 01 2026 - Jun 30 2028"},
+          {"name": "Leigh Moore", "role": "Construction/Engineering/Planning", "term": "Jul 01 2026 - Jun 30 2028"},
+          {"name": "Marina Foote", "role": "Florida DEP", "term": "Jul 01 2026 - Jun 30 2028"},
+          {"name": "David Vaughn", "role": "South Walton Fire District", "term": "Jul 01 2026 - Jun 30 2028"},
+          {"name": "Jaden Broadway", "role": "Business", "term": "Jul 01 2026 - Jun 30 2028"},
+          {"name": "Tina Roberson", "role": "Business", "term": "Jul 01 2026 - Jun 30 2028"},
+          {"name": "Courtney Malone", "role": "Resident", "term": "Jul 01 2026 - Jun 30 2028"},
+          {"name": "Barbara Morano", "role": "Resident", "term": "Jul 01 2026 - Jun 30 2028"}
+        ],
+        "unnamedSeats": [],
+        "alternateRoster": null
+      },
+      {
+        "name": "Affordable Housing Advisory Committee",
+        "nameNote": "",
+        "summary": "Meets on the first Wednesday of each month at 10:00 a.m. in the Freeport large conference room. Works with the Emerald Coast Regional Council on the State Housing Initiatives Partnership program under Florida Statutes section 420.907. Reviews program budgets, the Annual Housing Assistance Plan, funds returned to the program, and other program matters.",
+        "sources": [
+          {
+            "label": "CivicWeb member list",
+            "url": "https://walton.civicweb.net/portal/members.aspx?id=33"
+          },
+          {
+            "label": "Land Development Code Chapter 1, section 1.10.07",
+            "url": "https://www.mywaltonfl.gov/DocumentCenter/View/44593/Chapter-1-Revised-November-24-2025"
+          }
+        ],
+        "members": [
+          {"name": "Carolynn Zonia", "role": "Representative of Essential Services Personnel", "term": "Mar 11 2025 - Dec 31 2026"},
+          {"name": "John Harrison", "role": "For-Profit Provider of Affordable Housing", "term": "Mar 11 2025 - Dec 31 2026"},
+          {"name": "Joel Paul Jr.", "role": "Advocate for Low Income", "term": "Mar 11 2025 - Dec 31 2026"},
+          {"name": "Diane McManus", "role": "Advocate for Low Income 2", "term": "Mar 11 2025 - Dec 31 2026"},
+          {"name": "Teresa Jones", "role": "Not-For-Profit Provider of Affordable Housing", "term": "Mar 11 2025 - Dec 31 2026"},
+          {"name": "Latilda Hughes", "role": "Chairperson. Citizen Who Serves on a Local Planning Agency", "term": "Mar 11 2025 - Dec 31 2026"},
+          {"name": "Shirley Guillory", "role": "Citizen Who Resides Within the Jurisdiction", "term": "Mar 11 2025 - Dec 31 2027"},
+          {"name": "Melissa Ward", "role": "Representative of Employers", "term": "Mar 11 2025 - Dec 31 2027"},
+          {"name": "John Hemenway", "role": "Residential Home Building Industry", "term": "Mar 11 2025 - Dec 31 2026"},
+          {"name": "Tabitha Howard", "role": "Citizen Who Resides Within The Jurisdiction 2", "term": "Feb 10 2026 - Dec 31 2028"}
+        ],
+        "unnamedSeats": [],
+        "alternateRoster": null
+      },
+      {
+        "name": "Zoning Board of Adjustments",
+        "nameNote": "",
+        "summary": "Seven members, appointed by the commissioners for overlapping terms of three years. The board hears appeals when someone alleges an error by an administrative official enforcing the Land Development Code, considers variance applications, and considers conditional use applications.",
+        "sources": [
+          {
+            "label": "CivicWeb member list",
+            "url": "https://walton.civicweb.net/portal/members.aspx?id=22"
+          },
+          {
+            "label": "Land Development Code Chapter 1, section 1.10.02",
+            "url": "https://www.mywaltonfl.gov/DocumentCenter/View/44593/Chapter-1-Revised-November-24-2025"
+          }
+        ],
+        "members": [
+          {"name": "Margaret Landry", "role": "Seat 1", "term": "Dec 10 2024 - Dec 31 2026"},
+          {"name": "Charlie McKinley", "role": "Seat 2", "term": "Feb 01 2024 - Dec 31 2026"},
+          {"name": "Paul Rushing", "role": "Seat 3", "term": "Feb 11 2025 - Dec 31 2027"},
+          {"name": "Christopher Gallagher", "role": "Seat 4", "term": "Feb 10 2026 - Dec 31 2028"},
+          {"name": "Geoffrey Chick", "role": "Seat 5", "term": "Feb 10 2026 - Dec 31 2028"},
+          {"name": "Robert Wells", "role": "Seat 6", "term": "Feb 10 2026 - Dec 31 2028"},
+          {"name": "Taylor Story", "role": "Seat 7", "term": "Dec 10 2024 - Dec 31 2026"}
+        ],
+        "unnamedSeats": [],
+        "alternateRoster": null
+      },
+      {
+        "name": "Planning Commission",
+        "nameNote": "",
+        "summary": "The Planning Commission has the powers, duties, and responsibilities in Chapter 163 of the Florida Statutes, as amended. It makes recommendations to the Board of County Commissioners on major development applications and on amendments to the Comprehensive Plan and the Land Development Code. The Land Development Code says it has seven members: one nominated by each commissioner and two at large.",
+        "sources": [
+          {
+            "label": "CivicWeb member list",
+            "url": "https://walton.civicweb.net/portal/members.aspx?id=17"
+          },
+          {
+            "label": "Land Development Code Chapter 1, section 1.10.03",
+            "url": "https://www.mywaltonfl.gov/DocumentCenter/View/44593/Chapter-1-Revised-November-24-2025"
+          }
+        ],
+        "members": [
+          {"name": "Alyssa Dausman Lovelace", "role": "Commissioner Appointment - District 1", "term": "Dec 08 2025 - Dec 31 2026"},
+          {"name": "Eli Smith", "role": "Commissioner Appointment - District 2", "term": "Feb 10 2026 - Dec 31 2027"},
+          {"name": "Tanner Peacock", "role": "Commissioner Appointment - District 3", "term": "Feb 10 2026 - Dec 31 2027"},
+          {"name": "Kyla Jacobsen", "role": "Commissioner Appointment - District 4", "term": "Feb 10 2026 - Dec 31 2027"},
+          {"name": "Dean Burgis", "role": "Commissioner Appointment - District 5", "term": "Jan 01 2025 - Dec 31 2026"},
+          {"name": "James Jaquess", "role": "At Large", "term": "Jan 01 2025 - Dec 31 2026"},
+          {"name": "Kristin Drohan", "role": "At Large", "term": "Feb 10 2026 - Dec 31 2027"}
+        ],
+        "unnamedSeats": [],
+        "alternateRoster": null
+      },
+      {
+        "name": "Technical Review Committee",
+        "nameNote": "",
+        "summary": "Established by Ordinance 91-04 to the Land Development Code. The committee reviews technical details after a project is submitted. Members review the plans and bring comments to the meeting, then vote on whether the project moves forward or needs substantial changes and another review.",
+        "sources": [
+          {
+            "label": "CivicWeb member list",
+            "url": "https://walton.civicweb.net/portal/members.aspx?id=21"
+          },
+          {
+            "label": "Land Development Code Chapter 1, section 1.10.01",
+            "url": "https://www.mywaltonfl.gov/DocumentCenter/View/44593/Chapter-1-Revised-November-24-2025"
+          }
+        ],
+        "members": [
+          {"name": "Stephen Schoen", "role": "Director", "term": ""},
+          {"name": "Kelly Schultz", "role": "Deputy Director", "term": ""}
+        ],
+        "unnamedSeats": [
+          "Eglin AFB Representative",
+          "Emergency Management Representative",
+          "Health Department Representative",
+          "Mosquito Control Representative",
+          "North Walton Fire Representative",
+          "Public Works Representative",
+          "South Walton Fire Representative"
+        ],
+        "alternateRoster": null
+      },
+      {
+        "name": "Coastal Dune Lakes Advisory Board",
+        "nameNote": "",
+        "summary": "Residents and partners with Walton County who work to protect the health and environmental integrity of the county's coastal dune lakes and to give recommendations to the Board of County Commissioners. The board monitors the watersheds and the Coastal Dune Lake Protection Zones of 15 coastal dune lakes.",
+        "sources": [
+          {
+            "label": "CivicWeb member list",
+            "url": "https://walton.civicweb.net/portal/members.aspx?id=38"
+          },
+          {
+            "label": "Coastal Dune Lakes page",
+            "url": "https://www.mywaltonfl.gov/97/Coastal-Dune-Lakes"
+          }
+        ],
+        "members": [
+          {"name": "Davis Lovell", "role": "On Lake", "term": "Feb 10 2026 - Dec 31 2028"},
+          {"name": "Gary Hill", "role": "On Lake", "term": "Feb 10 2026 - Dec 31 2028"},
+          {"name": "Michelle Richardson", "role": "On Lake", "term": "Feb 08 2024 - Dec 31 2026"},
+          {"name": "Cole Taylor", "role": "On Lake", "term": "Jan 01 2025 - Dec 31 2027"},
+          {"name": "Jeff Talbert", "role": "At Large", "term": "Feb 10 2026 - Dec 31 2028"},
+          {"name": "Shae Townsend", "role": "At Large", "term": "Oct 13 2026 - Dec 31 2027"},
+          {"name": "Tim Ryals", "role": "North of Bay", "term": "Feb 01 2024 - Dec 31 2026"}
+        ],
+        "unnamedSeats": [],
+        "alternateRoster": null
+      }
+    ]
+  },
+  "comingLater": {
+    "heading": "Coming later",
+    "intro": "",
+    "items": [
+      {
+        "title": "HOA documents",
+        "note": "Coming later."
+      },
+      {
+        "title": "Bylaws",
+        "note": "Coming later."
+      },
+      {
+        "title": "County staff contacts",
+        "note": "Coming later."
+      }
+    ]
+  }
+}
