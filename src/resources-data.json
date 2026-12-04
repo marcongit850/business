@@ -362,23 +362,5 @@
         "alternateRoster": null
       }
     ]
-  },
-  "comingLater": {
-    "heading": "Coming later",
-    "intro": "",
-    "items": [
-      {
-        "title": "HOA documents",
-        "note": "Coming later."
-      },
-      {
-        "title": "Bylaws",
-        "note": "Coming later."
-      },
-      {
-        "title": "County staff contacts",
-        "note": "Coming later."
-      }
-    ]
   }
 }
