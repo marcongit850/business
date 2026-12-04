@@ -51,6 +51,14 @@ test("resources copy stays plain and uses official county links only", () => {
   assert.match(text, /County staff contacts/);
   assert.equal(text.includes("No HOA documents"), false);
   assert.equal(text.includes("Checked against"), false);
+  assert.match(text, /Board of County Commissioners/);
+  assert.match(text, /Planning Commission/);
+  assert.equal(text.includes("BCC Public Workshop"), false);
+  assert.equal(text.includes("Special Meeting for Executive Session"), false);
+  assert.equal(html.includes("MeetingInformation.aspx?type=41"), false);
+  assert.equal(html.includes("MeetingInformation.aspx?type=52"), false);
+  assert.equal(text.includes("fewer than three commissioners"), false);
+  assert.equal(text.includes("286.011(8)"), false);
   assert.match(html, /https:\/\/walton\.civicweb\.net\/Portal\//);
   assert.match(html, /https:\/\/www\.mywaltonfl\.gov\/260\/Budget-Publications/);
   assert.match(html, /https:\/\/walton\.civicweb\.net\/Portal\/MeetingTypeList\.aspx/);
