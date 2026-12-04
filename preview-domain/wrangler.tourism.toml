@@ -18,7 +18,7 @@ migrations_dir = "../migrations"
 
 [vars]
 ADMIN_EMAILS = "admin.sample@preview.invalid"
-ISSUE_BOARD_NETWORKS = "tourism"
+ISSUE_BOARD_NETWORKS = "business,builders,tourism"
 TOURISM_HOST = "tourism-domain-preview.352marc.workers.dev"
 BUSINESS_HOST = "leaders-domain-preview.352marc.workers.dev"
 REDIRECT_TOURISM_DOMAIN = "1"

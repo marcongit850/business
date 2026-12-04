@@ -8,7 +8,9 @@
 //
 // Privacy rules:
 // - Member queries never select member ids, names, or emails. Members get
-//   percentages and a level, never vote counts.
+//   percentages and a level only after 10 votes are in (or once voting is
+//   closed). Until then they may see the total number of votes so far, never
+//   the split, names, or a level.
 // - Comment authors, vote rows, and the person who flagged the issue
 //   are returned only by the admin functions.
 
@@ -28,6 +30,10 @@ export const DEFAULT_OPPOSE_LABEL = "We should oppose this";
 // Share of the votes cast that the leading side holds.
 export const INVOLVED_SHARE = 0.6;
 export const FORMAL_SHARE = 0.7;
+// Members see results only after this many votes are cast, unless voting
+// has already closed. Admin always sees results. This is a display rule,
+// not a stored column.
+export const RESULTS_VOTE_FLOOR = 10;
 export const COMMENT_EMAIL_LIMIT = 10;
 export const COMMENT_IP_LIMIT = 30;
 
@@ -153,6 +159,15 @@ export function voteStance(value) {
   return "";
 }
 
+// Members see the graph after 10 votes, or once voting is closed (even
+// under 10). They still have to vote first while voting is open.
+export function memberResultsVisible({ votes, closed, stance }) {
+  const count = Number(votes) || 0;
+  if (!count) return false;
+  if (closed) return true;
+  return count >= RESULTS_VOTE_FLOOR && Boolean(stance);
+}
+
 export async function listBoardIssues(db, network, memberId, now) {
   const result = await db.prepare(
     `SELECT i.id,
@@ -175,9 +190,11 @@ export async function listBoardIssues(db, network, memberId, now) {
   return (result.results || []).map((row) => {
     const support = Number(row.support) || 0;
     const oppose = Number(row.oppose) || 0;
+    const votes = support + oppose;
     const closed = votingClosed(row.vote_closes_on, now);
     const stance = voteStance(row.my_stance);
-    const { level } = voteLevel({ support, oppose });
+    const visible = memberResultsVisible({ votes, closed, stance });
+    const { level } = visible ? voteLevel({ support, oppose }) : { level: "" };
     return {
       id: row.id,
       title: row.title,
@@ -189,9 +206,9 @@ export async function listBoardIssues(db, network, memberId, now) {
       closesOn: row.vote_closes_on || "",
       closed,
       stance,
+      votes,
       level,
-      // Percentages only. A member sees them after voting, or once voting is closed.
-      percents: (stance || closed) && support + oppose > 0 ? votePercents(support, oppose) : null,
+      percents: visible ? votePercents(support, oppose) : null,
     };
   });
 }

@@ -330,7 +330,24 @@ test("votes inserted without a stance default to support", async () => {
 const vote = (env, who, stance, issue = ISSUE) => call(env, `/hub/tourism/issues/${issue}/vote`, { who, method: "POST", form: { stance } });
 const dash = async (env, who) => (await call(env, "/hub/tourism/issues", { who })).text();
 
-test("the Issue Dashboard shows two default vote buttons beside the comment box and hides results until a member votes", async () => {
+async function addApprovedMembers(db, count) {
+  const ids = [];
+  for (let i = 0; i < count; i += 1) {
+    const id = `eeeeeeee-eeee-4eee-8eee-${String(i + 1).padStart(12, "0")}`;
+    await db.prepare("INSERT INTO members (id, email, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)").bind(id, `voter${i + 1}@example.com`, `Voter ${i + 1}`, NOW, NOW).run();
+    await db.prepare("INSERT INTO memberships (member_id, network, role, status, created_at, updated_at) VALUES (?, 'tourism', 'member', 'approved', ?, ?)").bind(id, NOW, NOW).run();
+    ids.push(id);
+  }
+  return ids;
+}
+
+async function addVotes(db, issueId, memberIds, stance = "support") {
+  for (const id of memberIds) {
+    await db.prepare("INSERT INTO issue_votes (issue_id, member_id, stance, created_at) VALUES (?, ?, ?, ?)").bind(issueId, id, stance, NOW).run();
+  }
+}
+
+test("the Issue Dashboard shows two default vote buttons beside the comment box and hides results until 10 votes are in", async () => {
   const { env } = await setup();
   await accept(env);
   const html = await dash(env, "bea");
@@ -340,7 +357,9 @@ test("the Issue Dashboard shows two default vote buttons beside the comment box 
   assert.match(html, /We should oppose this/);
   assert.match(html, /Share your thoughts with us/);
   assert.match(html, />Send comment</);
-  assert.match(html, /Vote to see how other members are leaning/);
+  assert.match(html, /Results will show after 10 votes are in\./);
+  assert.equal(html.includes("so far"), false);
+  assert.equal(html.includes("Vote to see how other members are leaning"), false);
   assert.equal(html.includes("Involved 60%"), false);
   assert.equal(html.includes('class="vote-tick'), false);
   assert.equal(/\d+%/.test(html.replace(/<style>[\s\S]*?<\/style>/g, "")), false);
@@ -348,7 +367,7 @@ test("the Issue Dashboard shows two default vote buttons beside the comment box 
   assert.match(html, /href="\/hub\/tourism\/issues">Issue Dashboard</);
 });
 
-test("one vote per member, a new vote replaces the old one, and only percentages show", async () => {
+test("one vote per member, a new vote replaces the old one, and results stay hidden under 10 votes", async () => {
   const { db, env } = await setup();
   await accept(env);
   let res = await vote(env, "bea", "support");
@@ -359,30 +378,68 @@ test("one vote per member, a new vote replaces the old one, and only percentages
   let rows = await db.prepare("SELECT COUNT(*) AS n FROM issue_votes WHERE issue_id = ?").bind(ISSUE).first();
   assert.equal(rows.n, 3);
   let html = await dash(env, "bea");
-  assert.match(html, /We should support this: 33%/);
-  assert.match(html, /Involved 60%/);
-  assert.match(html, /Formal stance 70%/);
-  assert.match(html, /class="vote-tick involved" style="left:60%"/);
-  assert.match(html, /class="vote-tick formal" style="left:70%"/);
-  assert.match(html, /Involved at 60 percent, Formal stance at 70 percent/);
-  assert.match(html, /We should oppose this: 67%/);
+  assert.match(html, /Results will show after 10 votes are in\. 3 so far\./);
+  assert.match(html, /You can change your vote until voting closes\./);
   assert.match(html, /Your vote/);
   assert.match(html, /aria-pressed="true"/);
+  assert.equal(html.includes("We should support this: 33%"), false);
+  assert.equal(html.includes("Involved 60%"), false);
+  assert.equal(html.includes('class="vote-tick'), false);
+  assert.equal(html.includes("Involved: members"), false);
+  assert.equal(html.includes("Formal stance: we can speak"), false);
   // change the vote any number of times; only the latest counts
   await vote(env, "bea", "oppose");
   await vote(env, "bea", "support");
   await vote(env, "bea", "oppose");
   rows = await db.prepare("SELECT COUNT(*) AS n FROM issue_votes WHERE issue_id = ?").bind(ISSUE).first();
   assert.equal(rows.n, 3);
+  const stance = await db.prepare("SELECT stance FROM issue_votes WHERE issue_id = ? AND member_id = ?").bind(ISSUE, BEA).first();
+  assert.equal(stance.stance, "oppose");
   html = await dash(env, "bea");
-  assert.match(html, /We should support this: 0%/);
-  assert.match(html, /We should oppose this: 100%/);
+  assert.match(html, /Results will show after 10 votes are in\. 3 so far\./);
+  assert.equal(html.includes("We should oppose this: 100%"), false);
   for (const secret of ["Bea Voter", "bea@example.com", "Ada Flagger", "ada@example.com", "marc@whpinc.com"]) assert.equal(html.includes(secret), false, secret);
-  assert.equal(/3 votes|\b3 of\b/.test(html), false);
   const bad = await vote(env, "bea", "maybe");
   assert.equal(bad.status, 400);
   const other = await vote(env, "bea", "support", OTHER);
   assert.equal(other.status, 404);
+});
+
+test("members see percentages and levels only after 10 votes, and a member who has not voted still waits", async () => {
+  const { db, env } = await setup();
+  await accept(env);
+  await vote(env, "bea", "support");
+  await vote(env, "ada", "oppose");
+  await vote(env, "admin", "oppose");
+  const extras = await addApprovedMembers(db, 8);
+  await addVotes(db, ISSUE, extras.slice(0, 6), "oppose");
+  // 9 votes: still hidden
+  let html = await dash(env, "bea");
+  assert.match(html, /Results will show after 10 votes are in\. 9 so far\./);
+  assert.equal(html.includes("We should oppose this:"), false);
+  assert.equal(html.includes("Involved 60%"), false);
+  // 10th vote: results appear for a member who has voted
+  await addVotes(db, ISSUE, extras.slice(6, 7), "oppose");
+  html = await dash(env, "bea");
+  assert.match(html, /We should support this: 10%/);
+  assert.match(html, /We should oppose this: 90%/);
+  assert.match(html, /Involved 60%/);
+  assert.match(html, /Formal stance 70%/);
+  assert.match(html, /class="vote-tick involved" style="left:60%"/);
+  assert.match(html, /Formal stance: we can speak at County Commission meetings/);
+  assert.equal(html.includes("Results will show after 10 votes are in"), false);
+  assert.equal(html.includes("10 so far"), false);
+  for (const secret of ["Bea Voter", "bea@example.com", "Ada Flagger", "Voter 1", "voter1@example.com"]) assert.equal(html.includes(secret), false, secret);
+  assert.equal(/10 votes|\b10 of\b/.test(html), false);
+  // A member who has not voted still does not see the split, once 10 votes are in.
+  await db.prepare("DELETE FROM issue_votes WHERE issue_id = ? AND member_id = ?").bind(ISSUE, ADA).run();
+  await addVotes(db, ISSUE, extras.slice(7, 8), "oppose");
+  html = await dash(env, "ada");
+  assert.match(html, /Vote to see how other members are leaning/);
+  assert.equal(html.includes("We should support this: 10%"), false);
+  assert.equal(html.includes("We should oppose this: 90%"), false);
+  assert.equal(html.includes("Formal stance: we can speak"), false);
+  assert.equal(html.includes("Results will show after 10 votes are in"), false);
 });
 
 test("admin sees who voted which way, with counts, and members do not", async () => {
@@ -397,32 +454,37 @@ test("admin sees who voted which way, with counts, and members do not", async ()
   assert.match(admin, /Bea Voter · bea@example\.com/);
   assert.match(admin, /Ada Flagger · ada@example\.com/);
   assert.match(admin, /Voting open, no close date/);
+  assert.match(admin, /Formal stance|Involved|No votes yet|Below/);
   const list = await (await call(env, "/admin/issues", { who: "admin" })).text();
   assert.match(list, /<th>Support \/ Oppose<\/th>/);
+  const member = await dash(env, "bea");
+  assert.match(member, /Results will show after 10 votes are in\. 2 so far\./);
+  assert.equal(member.includes("Support: 1"), false);
+  assert.equal(member.includes("Voted: 2 of"), false);
+  assert.equal(member.includes("Bea Voter"), false);
+  assert.equal(member.includes("bea@example.com"), false);
+  assert.equal(member.includes("Ada Flagger"), false);
+  assert.equal(member.includes("ada@example.com"), false);
 });
 
-test("Involved at 60% and Formal stance at 70% of votes cast on the leading side, with no vote floor", async () => {
-  const { env } = await setup();
+test("Involved at 60% and Formal stance at 70% of votes cast on the leading side, after 10 votes", async () => {
+  const { db, env } = await setup();
   await accept(env);
-  let html = await dash(env, "bea");
-  assert.equal(html.includes("Involved: members"), false);
-  assert.equal(html.includes("Formal stance: we can speak"), false);
   await vote(env, "bea", "support");
-  html = await dash(env, "bea");
-  assert.match(html, /Formal stance: we can speak at County Commission meetings/);
-  await vote(env, "ada", "oppose");
-  html = await dash(env, "bea");
-  assert.equal(html.includes("Involved: members"), false);
-  assert.equal(html.includes("Formal stance: we can speak"), false);
-  await vote(env, "admin", "support");
-  html = await dash(env, "bea");
+  const extras = await addApprovedMembers(db, 9);
+  // 6 support (bea + 5), 4 oppose: 60% involved
+  await addVotes(db, ISSUE, extras.slice(0, 5), "support");
+  await addVotes(db, ISSUE, extras.slice(5, 9), "oppose");
+  let html = await dash(env, "bea");
   assert.match(html, /Involved: members are weighing in/);
   assert.equal(html.includes("Formal stance: we can speak"), false);
-  await vote(env, "ada", "support");
+  assert.match(html, /We should support this: 60%/);
+  // flip 1 oppose to support: 7-3, 70% formal
+  await db.prepare("UPDATE issue_votes SET stance = 'support' WHERE issue_id = ? AND member_id = ?").bind(ISSUE, extras[5]).run();
   html = await dash(env, "bea");
   assert.equal(html.includes("Involved: members"), false);
   assert.match(html, /Formal stance: we can speak/);
-  assert.equal(html.includes("minimum"), false);
+  assert.match(html, /We should support this: 70%/);
 });
 
 test("admin can set custom button labels, and the close date defaults from the member's date", async () => {
@@ -455,7 +517,9 @@ test("voting stops after the close date in Central Time, results stay, and no da
   await db.prepare("UPDATE flagged_issues SET vote_closes_on = '2020-01-02' WHERE id = ?").bind(ISSUE).run();
   html = await dash(env, "bea");
   assert.match(html, /Voting closed on Thursday, January 2, 2020\. Results are shown below\./);
+  // Voting is closed, so results show even though only 2 votes were cast.
   assert.match(html, /We should support this: 50%/);
+  assert.equal(html.includes("Results will show after 10 votes are in"), false);
   assert.match(html, /Past issues, voting closed/);
   assert.match(html, /disabled/);
   const late = await vote(env, "admin", "oppose");

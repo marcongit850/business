@@ -17,6 +17,6 @@ migrations_dir = "../migrations"
 
 [vars]
 ADMIN_EMAILS = "admin.sample@preview.invalid"
-ISSUE_BOARD_NETWORKS = "tourism"
+ISSUE_BOARD_NETWORKS = "business,builders,tourism"
 
 # STAFF_PREVIEW_PASSWORD is a Worker secret and is not stored in this file.
