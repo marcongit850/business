@@ -16,6 +16,7 @@ export function openHubDb(options = {}) {
     "0009_board_position.sql",
     "0010_issue_vote_stance.sql",
     "0011_issue_voting.sql",
+    "0012_board_details.sql",
   ];
   for (const file of files) {
     db.exec(readFileSync(new URL(`../migrations/${file}`, import.meta.url), "utf8"));

@@ -1,28 +1,35 @@
 // Members' issue board. Flagged issues stay private until an admin
 // accepts one. Accepted issues show on the board for their network with a
-// short title, a one-line summary, a description, the network's position,
-// and a status. Members vote support or oppose on each card and can send a
-// private comment to the admins. "Our position" shows where the network
-// stands. A member has one vote per card and can change it until the
-// voting close date.
+// title, a one-line summary, a description, links, files the admin chose
+// to show, the network's position, and a status. Members vote support or
+// oppose on each card and can send a private comment to the admins. "Our
+// position" shows where the network stands. A member has one vote per card
+// and can change it until the voting close date.
 //
 // Privacy rules:
-// - Member queries never select member ids, names, or emails. Members get
-//   percentages and a level only after 10 votes are in (or once voting is
-//   closed). Until then they do not see the vote count, the real split,
-//   names, or a level. The member card says results show after 20% of
-//   members' votes are in, and shows a sample graph at 95% support and 5% oppose.
+// - Member queries never select member ids, names, emails, storage keys,
+//   or files the admin did not mark for the board. Members get percentages
+//   and a level only after 10 votes are in (or once voting is closed).
+//   Until then they do not see the vote count, the real split, names, or a
+//   level. The member card says results show after 20% of members' votes
+//   are in, and shows a sample graph at 95% support and 5% oppose.
 // - Comment authors, vote rows, and the person who flagged the issue
 //   are returned only by the admin functions.
+// - A member download works only for an approved member of the network,
+//   only while that issue is on the board, and only for a file the admin
+//   marked member_visible. Admin downloads still use the admin file route.
 
-import { ISSUE_STATUSES } from "./issues.js";
+import { ISSUE_BODY_LIMIT, ISSUE_STATUSES, MAX_ISSUE_FILE_BYTES, MAX_ISSUE_FILES, issueFilename, sniffIssueFile } from "./issues.js";
 import { NETWORK_IDS } from "./networks.js";
-import { cleanLine } from "./text.js";
+import { cleanLine, safeUrl } from "./text.js";
 
 export const BOARD_TITLE = "Issue Dashboard";
 export const BOARD_TITLE_LIMIT = 120;
 export const BOARD_LINE_LIMIT = 140;
-export const BOARD_SUMMARY_LIMIT = 600;
+// Same allowance as a member flag body, so a real county issue can be long.
+export const BOARD_SUMMARY_LIMIT = ISSUE_BODY_LIMIT;
+export const BOARD_LINK_SLOTS = 5;
+export const BOARD_LINK_LABEL_LIMIT = 120;
 export const BOARD_LINE_PLACEHOLDER = "One line that states the proposal plainly";
 export const COMMENT_LIMIT = 2000;
 export const VOTE_LABEL_LIMIT = 60;
@@ -81,7 +88,125 @@ export function validateBoardEdit(input, { requireLine = false } = {}) {
   if (supportLabel.length > VOTE_LABEL_LIMIT || opposeLabel.length > VOTE_LABEL_LIMIT) return { error: `Keep each vote button label under ${VOTE_LABEL_LIMIT} characters.` };
   const closesOn = String(input?.vote_closes_on ?? "").trim();
   if (closesOn && !realDate(closesOn)) return { error: "Use a real date for when voting closes, or leave it blank." };
-  return { value: { board_title: title, board_line: line, board_summary: summary, board_position: position, status, vote_support_label: supportLabel, vote_oppose_label: opposeLabel, vote_closes_on: closesOn } };
+  const links = validateBoardLinks(input);
+  if (links.error) return links;
+  return { value: { board_title: title, board_line: line, board_summary: summary, board_position: position, status, vote_support_label: supportLabel, vote_oppose_label: opposeLabel, vote_closes_on: closesOn, links: links.value } };
+}
+
+function textList(value) {
+  if (Array.isArray(value)) return value.map((item) => String(item ?? ""));
+  if (value == null) return [];
+  return [String(value)];
+}
+
+function validateBoardLinks(input) {
+  const urls = textList(input?.board_link_url);
+  const labels = textList(input?.board_link_label);
+  const count = Math.max(urls.length, labels.length);
+  const links = [];
+  for (let i = 0; i < count; i += 1) {
+    const label = cleanLine(labels[i]);
+    const raw = String(urls[i] ?? "").trim();
+    if (!raw && !label) continue;
+    if (label.length > BOARD_LINK_LABEL_LIMIT) return { error: `Keep each link label under ${BOARD_LINK_LABEL_LIMIT} characters.` };
+    const url = raw ? safeUrl(raw) : "";
+    if (!url) return { error: raw ? "Each link must be an http or https URL." : "Add an http or https link for each label, or clear the label." };
+    links.push({ url, label });
+  }
+  if (links.length > BOARD_LINK_SLOTS) return { error: `You can add up to ${BOARD_LINK_SLOTS} links.` };
+  return { value: links };
+}
+
+// Saved links only. A blank column means the admin has not chosen yet, so
+// the form can start from the member's original link. Members never see
+// that original link until the admin saves it here.
+export function parseBoardLinks(value) {
+  const raw = String(value ?? "").trim();
+  if (!raw) return [];
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(parsed)) return [];
+  const links = [];
+  for (const item of parsed) {
+    const url = safeUrl(typeof item === "string" ? item : item?.url);
+    if (!url) continue;
+    const label = cleanLine(item?.label).slice(0, BOARD_LINK_LABEL_LIMIT);
+    links.push({ url, label });
+    if (links.length >= BOARD_LINK_SLOTS) break;
+  }
+  return links;
+}
+
+export function boardLinkDraft(issue) {
+  const saved = String(issue?.board_links ?? "").trim();
+  if (saved) return parseBoardLinks(saved);
+  const url = safeUrl(issue?.link_url);
+  return url ? [{ url, label: "" }] : [];
+}
+
+function prepareBoardUploads(files) {
+  const uploads = (Array.isArray(files) ? files : []).filter((file) => file?.bytes?.length);
+  if (uploads.length > MAX_ISSUE_FILES) return { error: "You can attach up to 5 files." };
+  const prepared = [];
+  for (const file of uploads) {
+    if (file.bytes.length > MAX_ISSUE_FILE_BYTES) return { error: "Each file must be 10 MB or less." };
+    const type = sniffIssueFile(file.bytes);
+    if (!type) return { error: "Files must be a PDF, an image, or a Word document." };
+    prepared.push({ filename: issueFilename(file.filename, type), type, bytes: file.bytes });
+  }
+  return { value: prepared };
+}
+
+async function chosenBoardFileIds(db, issueId, showIds) {
+  const existing = await db.prepare("SELECT id FROM flagged_issue_files WHERE issue_id = ?").bind(issueId).all();
+  const ids = new Set((existing.results || []).map((row) => row.id));
+  const chosen = [];
+  const seen = new Set();
+  for (const value of textList(showIds)) {
+    const id = String(value || "").trim();
+    if (!id || !ids.has(id) || seen.has(id)) continue;
+    seen.add(id);
+    chosen.push(id);
+  }
+  return chosen;
+}
+
+async function storeBoardUploads(db, media, issueId, uploads, now) {
+  const stored = [];
+  try {
+    for (const file of uploads) {
+      const fileId = crypto.randomUUID();
+      const key = `issues/${issueId}/${fileId}`;
+      await media.put(key, file.bytes, { httpMetadata: { contentType: file.type } });
+      stored.push({ id: fileId, key });
+      await db.prepare(`INSERT INTO flagged_issue_files
+        (id, issue_id, storage_key, filename, content_type, byte_size, created_at, member_visible)
+        VALUES (?, ?, ?, ?, ?, ?, ?, 0)`).bind(
+        fileId, issueId, key, file.filename, file.type, file.bytes.length, now,
+      ).run();
+    }
+  } catch (error) {
+    for (const item of stored) {
+      try {
+        await db.prepare("DELETE FROM flagged_issue_files WHERE id = ?").bind(item.id).run();
+      } catch {
+        // The new row may not have been inserted.
+      }
+      if (media && typeof media.delete === "function") {
+        try {
+          await media.delete(item.key);
+        } catch {
+          // The object stays private in the bucket.
+        }
+      }
+    }
+    throw error;
+  }
+  return stored.map((item) => item.id);
 }
 
 function realDate(value) {
@@ -175,6 +300,7 @@ export async function listBoardIssues(db, network, memberId, now) {
         COALESCE(NULLIF(i.board_title, ''), i.title) AS title,
         i.board_line AS line,
         i.board_summary AS summary,
+        i.board_links AS links,
         i.board_position AS position,
         i.status,
         i.accepted_at,
@@ -188,6 +314,19 @@ export async function listBoardIssues(db, network, memberId, now) {
      WHERE i.network = ? AND i.board_visible = 1 AND i.status != 'new'
      ORDER BY i.accepted_at DESC, i.created_at DESC`,
   ).bind(memberId || "", network).all();
+  const fileResult = await db.prepare(
+    `SELECT f.id, f.issue_id, f.filename
+     FROM flagged_issue_files f
+     JOIN flagged_issues i ON i.id = f.issue_id
+     WHERE i.network = ? AND i.board_visible = 1 AND i.status != 'new' AND f.member_visible = 1
+     ORDER BY f.created_at, f.filename`,
+  ).bind(network).all();
+  const files = new Map();
+  for (const file of fileResult.results || []) {
+    const list = files.get(file.issue_id) || [];
+    list.push({ id: file.id, filename: file.filename });
+    files.set(file.issue_id, list);
+  }
   return (result.results || []).map((row) => {
     const support = Number(row.support) || 0;
     const oppose = Number(row.oppose) || 0;
@@ -201,6 +340,8 @@ export async function listBoardIssues(db, network, memberId, now) {
       title: row.title,
       line: row.line || "",
       summary: row.summary || "",
+      links: parseBoardLinks(row.links),
+      files: files.get(row.id) || [],
       position: row.position || "reviewing",
       status: row.status,
       labels: voteLabels(row),
@@ -253,10 +394,13 @@ export async function addComment(db, { issueId, network, memberId, body, now, id
 // Admin only.
 export async function issueBoardAdmin(db, issueId, now) {
   const fields = await db.prepare(
-    `SELECT board_visible, board_title, board_line, board_summary, board_position, accepted_at, network, deadline,
+    `SELECT board_visible, board_title, board_line, board_summary, board_links, board_position, accepted_at, network, deadline,
         vote_support_label, vote_oppose_label, vote_closes_on
      FROM flagged_issues WHERE id = ?`,
   ).bind(issueId).first();
+  const boardFiles = await db.prepare(
+    "SELECT id, filename, member_visible FROM flagged_issue_files WHERE issue_id = ? ORDER BY created_at, filename",
+  ).bind(issueId).all();
   const voters = await db.prepare(
     `SELECT v.created_at, v.stance, m.email, COALESCE(NULLIF(p.name, ''), NULLIF(m.name, ''), m.email) AS display_name
      FROM issue_votes v
@@ -281,7 +425,8 @@ export async function issueBoardAdmin(db, issueId, now) {
   const votes = voterRows.length;
   const levelInfo = voteLevel({ support: supportVoters.length, oppose: opposeVoters.length });
   return {
-    fields: fields || { board_visible: 0, board_title: "", board_line: "", board_summary: "", board_position: "reviewing", accepted_at: null },
+    fields: fields || { board_visible: 0, board_title: "", board_line: "", board_summary: "", board_links: "", board_position: "reviewing", accepted_at: null },
+    files: boardFiles.results || [],
     support: supportVoters.length,
     oppose: opposeVoters.length,
     votes,
@@ -297,13 +442,23 @@ export async function issueBoardAdmin(db, issueId, now) {
   };
 }
 
-export async function updateBoard(db, issueId, action, input, now) {
+export async function updateBoard(db, issueId, action, input, now, extras = {}) {
   const current = await db.prepare("SELECT id, status, board_visible, accepted_at, deadline FROM flagged_issues WHERE id = ?").bind(issueId).first();
   if (!current) return { ok: false, error: "That issue is not available." };
   const willShow = action === "show" || (action === "save" && Number(current.board_visible) === 1);
   const parsed = validateBoardEdit(input, { requireLine: willShow });
   if (parsed.error) return { ok: false, error: parsed.error };
-  const { board_title: title, board_line: line, board_summary: summary, board_position: position } = parsed.value;
+  const prepared = prepareBoardUploads(extras.files);
+  if (prepared.error) return { ok: false, error: prepared.error };
+  if (action !== "show" && action !== "hide" && action !== "save") return { ok: false, error: "Choose what to do." };
+  const chosen = await chosenBoardFileIds(db, issueId, input?.show_file);
+  if (chosen.length + prepared.value.length > MAX_ISSUE_FILES) {
+    return { ok: false, error: "You can show up to 5 files on the member card." };
+  }
+  if (prepared.value.length && (!extras.media || typeof extras.media.put !== "function")) {
+    return { ok: false, status: 503, error: "File storage is not ready." };
+  }
+  const { board_title: title, board_line: line, board_summary: summary, board_position: position, links } = parsed.value;
   const { vote_support_label: supportLabel, vote_oppose_label: opposeLabel } = parsed.value;
   let closesOn = parsed.value.vote_closes_on;
   let status = parsed.value.status || current.status;
@@ -320,15 +475,35 @@ export async function updateBoard(db, issueId, action, input, now) {
     visible = 0;
   } else if (action === "save") {
     if (!visible && current.status === "new") status = "new";
-  } else {
-    return { ok: false, error: "Choose what to do." };
   }
+  const newIds = prepared.value.length ? await storeBoardUploads(db, extras.media, issueId, prepared.value, now) : [];
   await db.prepare(
     `UPDATE flagged_issues SET board_title = ?, board_line = ?, board_summary = ?, board_position = ?, status = ?, board_visible = ?, accepted_at = ?, updated_at = ?,
-        vote_support_label = ?, vote_oppose_label = ?, vote_closes_on = ?
+        vote_support_label = ?, vote_oppose_label = ?, vote_closes_on = ?, board_links = ?
      WHERE id = ?`,
-  ).bind(title, line, summary, position, status, visible, acceptedAt, now, supportLabel, opposeLabel, closesOn, issueId).run();
+  ).bind(title, line, summary, position, status, visible, acceptedAt, now, supportLabel, opposeLabel, closesOn, JSON.stringify(links), issueId).run();
+  await db.prepare("UPDATE flagged_issue_files SET member_visible = 0 WHERE issue_id = ?").bind(issueId).run();
+  for (const id of [...chosen, ...newIds]) {
+    await db.prepare("UPDATE flagged_issue_files SET member_visible = 1 WHERE id = ? AND issue_id = ?").bind(id, issueId).run();
+  }
   return { ok: true, visible: visible === 1 };
+}
+
+// Approved members of this network, and only while the issue is on the board.
+// Files the admin did not mark stay unreachable here. Admin downloads use
+// readIssueFile and are not limited to member_visible.
+export async function readBoardFile(db, media, { network, issueId, fileId }) {
+  const row = await db.prepare(
+    `SELECT f.storage_key, f.filename, f.content_type
+     FROM flagged_issue_files f
+     JOIN flagged_issues i ON i.id = f.issue_id
+     WHERE f.id = ? AND f.issue_id = ? AND f.member_visible = 1
+       AND i.network = ? AND i.board_visible = 1 AND i.status != 'new'`,
+  ).bind(fileId, issueId, network).first();
+  if (!row || !media || typeof media.get !== "function") return null;
+  const object = await media.get(row.storage_key);
+  if (!object) return null;
+  return { filename: row.filename, contentType: row.content_type, body: object.body };
 }
 
 export async function boardCounts(db) {
