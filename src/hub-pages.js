@@ -258,8 +258,10 @@ function shell({ title, body, session, admin, network, also, header, mainClass =
     const signOut = session
       ? `<form method="post" action="/logout"><input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}"><button class="sign-out" type="submit">Sign out</button></form>`
       : "";
+    const resourcesHref = new URL("/resources", brand.site).href;
+    const resourcesLink = `<a class="header-link" href="${escapeHtml(resourcesHref)}">Resources</a>`;
     links = session
-      ? `<a class="hub-label" href="/hub/${brand.id}">Member Hub</a>${boardEnabled(env, brand.id) ? `<a class="header-link" href="/hub/${brand.id}/issues">Issue Dashboard</a>` : ""}<a class="header-link" href="/hub/${brand.id}/profile">Profile</a>${networkAdminLink}${signOut}`
+      ? `<a class="hub-label" href="/hub/${brand.id}">Member Hub</a>${boardEnabled(env, brand.id) ? `<a class="header-link" href="/hub/${brand.id}/issues">Issue Dashboard</a>` : ""}${resourcesLink}<a class="header-link" href="/hub/${brand.id}/profile">Profile</a>${networkAdminLink}${signOut}`
       : "";
   } else if (mode === "admin") {
     brandHtml = `<a class="brand" href="/" aria-label="Walton County Business Leaders home">
@@ -728,7 +730,7 @@ export function renderNetworkHub({ session, admin, network, top = [], resources 
             <h1>${escapeHtml(welcomeHeading(displayName))}</h1>
             <p class="hub-hero-sub">${escapeHtml(HERO_LINE)}</p>
           </div>
-          ${brand ? `<img class="hub-hero-seal ${brand.mark}" src="${brand.logo}" alt="${escapeHtml(brand.name)} logo" width="168" height="168">` : ""}
+          ${brand ? `<img class="hub-hero-seal ${brand.mark}" src="${hubAsset(brand.logo)}" alt="${escapeHtml(brand.name)} logo" width="168" height="168">` : ""}
         </div>
       </section>
       <div class="container actions-wrap">

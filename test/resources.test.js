@@ -71,6 +71,9 @@ test("the public resources page and nav stay on this site", async () => {
   const home = await worker.fetch(new Request("https://waltonleaders.org/"));
   const homeHtml = await home.text();
   assert.match(homeHtml, /href="\/resources">Resources<\/a>/);
+  assert.match(homeHtml, /id="public-nav-gap"/);
+  assert.match(homeHtml, /@media \(min-width: 801px\) \{\s*\.nav \{ width: auto; justify-content: flex-end; gap: 28px; \}/);
+  assert.match(homeHtml, /@media \(min-width: 1120px\) \{\s*\.nav \{ gap: 34px; \}/);
   assert.match(homeHtml, /href="\/our-why">Our Why<\/a>/);
   assert.match(homeHtml, /href="#issues">Issues<\/a>/);
 

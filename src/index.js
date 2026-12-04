@@ -75,8 +75,21 @@ function pageHeaders(type) {
   return { ...HEADERS, "Content-Type": type, "Cache-Control": "no-store" };
 }
 
+const PUBLIC_NAV_GAP_CSS = `@media (min-width: 801px) {
+  .nav { width: auto; justify-content: flex-end; gap: 28px; }
+}
+@media (min-width: 1120px) {
+  .nav { gap: 34px; }
+}`;
+
+function withPublicNavGap(body) {
+  const page = String(body ?? "");
+  if (page.includes('id="public-nav-gap"')) return page;
+  return page.replace("</head>", `<style id="public-nav-gap">\n${PUBLIC_NAV_GAP_CSS}\n</style>\n</head>`);
+}
+
 function html(body) {
-  return new Response(withMemberHubLink(withGuidelinesFooter(withResourcesNav(body), BUSINESS_SITE)), { headers: pageHeaders("text/html; charset=utf-8") });
+  return new Response(withMemberHubLink(withGuidelinesFooter(withPublicNavGap(withResourcesNav(body)), BUSINESS_SITE)), { headers: pageHeaders("text/html; charset=utf-8") });
 }
 
 function text(status, body) {
