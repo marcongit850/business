@@ -1,0 +1,106 @@
+import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
+import test from "node:test";
+import { RESOURCES, renderResourcesArticle, withResourcesNav } from "../src/resources.js";
+
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier === "cloudflare:email") {
+      return {
+        url: new URL("./cloudflare-email-mock.js", import.meta.url).href,
+        shortCircuit: true,
+      };
+    }
+    return nextResolve(specifier, context);
+  },
+});
+
+const { default: worker } = await import("../src/index.js");
+
+function textOf(html) {
+  return html
+    .replace(/<script[\s\S]*?<\/script>/g, " ")
+    .replace(/<style[\s\S]*?<\/style>/g, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&quot;/g, '"')
+    .replace(/&amp;/g, "&")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+test("resources copy stays plain and uses official county links only", () => {
+  const html = renderResourcesArticle(RESOURCES);
+  const text = textOf(html);
+  assert.equal(/[\u2013\u2014]/.test(html), false);
+  assert.equal(/Gulf of Mexico/i.test(text), false);
+  assert.equal(/howtheyspendmytaxes/i.test(text), false);
+  assert.match(text, /Dan Curry/);
+  assert.match(text, /dan\.curry@mywaltonfl\.gov/);
+  assert.match(text, /\(850\) 835-4860/);
+  assert.match(text, /Warren Whitaker/);
+  assert.match(text, /Jim Bagby/);
+  assert.match(text, /Tony Anderson/);
+  assert.match(text, /does not publish a name or an email for District 3/);
+  assert.match(text, /Brad\.Drake@MyWaltonFL\.Gov/);
+  assert.match(text, /Coming later/);
+  assert.match(text, /No HOA documents are posted/);
+  assert.match(text, /No bylaws are posted/);
+  assert.match(text, /not listed on this page yet/);
+  assert.match(html, /https:\/\/walton\.civicweb\.net\/Portal\//);
+  assert.match(html, /https:\/\/www\.mywaltonfl\.gov\/260\/Budget-Publications/);
+  assert.match(html, /https:\/\/walton\.civicweb\.net\/Portal\/MeetingTypeList\.aspx/);
+  assert.match(text, /Zoning Board of Adjustments/);
+  assert.match(text, /not named the Zoning Variance Board/);
+  assert.match(text, /Technical Review Committee, not Technical Review Board/);
+  assert.match(text, /Stephen Schoen/);
+  assert.match(text, /does not publish a person's name/);
+  assert.match(text, /Shae Townsend/);
+  assert.match(text, /Thomas Dingledy/);
+  assert.match(text, /Latilda Hughes/);
+  assert.equal(text.includes("John Doe"), false);
+});
+
+test("the public resources page and nav stay on this site", async () => {
+  const home = await worker.fetch(new Request("https://waltonleaders.org/"));
+  const homeHtml = await home.text();
+  assert.match(homeHtml, /href="\/resources">Resources<\/a>/);
+  assert.match(homeHtml, /href="\/our-why">Our Why<\/a>/);
+  assert.match(homeHtml, /href="#issues">Issues<\/a>/);
+
+  const page = await worker.fetch(new Request("https://waltonleaders.org/resources"));
+  assert.equal(page.status, 200);
+  const html = await page.text();
+  assert.match(html, /<title>Resources · Walton County Business Leaders<\/title>/);
+  assert.match(html, /<link rel="canonical" href="https:\/\/waltonleaders\.org\/resources">/);
+  assert.match(html, /href="\/resources">Resources<\/a>/);
+  assert.match(html, /id="meetings"/);
+  assert.match(html, /id="budget"/);
+  assert.match(html, /id="commissioners"/);
+  assert.match(html, /id="boards"/);
+  assert.match(html, /id="coming-later"/);
+  assert.equal(html.includes("waltonbuildersnetwork.org/resources"), false);
+  assert.equal(html.includes("waltontourism.org/resources"), false);
+
+  const json = await worker.fetch(new Request("https://waltonleaders.org/resources.json"));
+  assert.equal(json.status, 200);
+  assert.match(json.headers.get("content-type"), /application\/json/);
+  const data = await json.json();
+  assert.equal(data.kind, "walton-county-resources");
+  assert.equal(data.commissioners.people.length, 4);
+
+  const tourism = await worker.fetch(new Request("https://waltontourism.org/resources"));
+  assert.equal(tourism.status, 404);
+
+  const sitemap = await worker.fetch(new Request("https://waltonleaders.org/sitemap.xml"));
+  assert.match(await sitemap.text(), /<loc>https:\/\/waltonleaders\.org\/resources<\/loc>/);
+});
+
+test("resources nav does not replace the other header links", () => {
+  const sample = '<a href="#about">About</a><a href="/our-why">Our Why</a><a href="#issues">Issues</a><a href="/login/business">Login</a>';
+  const next = withResourcesNav(sample);
+  assert.match(next, /href="#issues">Issues<\/a>\s*<a href="\/resources">Resources<\/a>/);
+  assert.match(next, /href="#about">About<\/a>/);
+  assert.match(next, /href="\/our-why">Our Why<\/a>/);
+  assert.match(next, /href="\/login\/business">Login<\/a>/);
+  assert.equal(withResourcesNav(next), next);
+});

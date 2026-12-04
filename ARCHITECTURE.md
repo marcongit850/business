@@ -6,7 +6,7 @@ Last checked against the code on Dec 4, 2026.
 
 This repo is the public site for Walton County Business Leaders at https://waltonleaders.org, and the shared member hub used by Business Leaders, the Walton County Builders Network, and the Walton County Tourism Network. The networks are a free independent professional coalition, not a nonprofit.
 
-The public Business Leaders pages live in `src/index.js`. The hub (login, applications, members, flagged issues, the Issue Dashboard, ideas, content, and profiles) lives in `src/hub.js` and `src/hub-pages.js`. Public styles, fonts, and images are loaded from jsDelivr at a pinned commit of this repository, as noted in `README.md`.
+The public Business Leaders pages live in `src/index.js`. The public Resources page is `/resources`. Its facts live in `src/resources-data.json`, the only copy of that list in this repo. The same Worker serves that file at `https://waltonleaders.org/resources.json` so the Builders and Tourism sites can read it. No new secret, cron, database, or binding. Do not add a `/resources` route on `waltontourism.org` in this Worker. The hub (login, applications, members, flagged issues, the Issue Dashboard, ideas, content, and profiles) lives in `src/hub.js` and `src/hub-pages.js`. Public styles, fonts, and images are loaded from jsDelivr at a pinned commit of this repository, as noted in `README.md`.
 
 ## Domains and Worker
 
