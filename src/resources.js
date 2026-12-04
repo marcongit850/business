@@ -87,7 +87,6 @@ export function renderResourcesArticle(data = RESOURCES) {
   const budget = data.budget;
   const commissioners = data.commissioners;
   const boards = data.boards;
-  const later = data.comingLater;
 
   const boardHtml = boards.items.map((board) => {
     const members = [
@@ -101,11 +100,6 @@ export function renderResourcesArticle(data = RESOURCES) {
       ${sourceLine(board.sources)}
     </article>`;
   }).join("\n");
-
-  const laterHtml = later.items.map((item) => `<article class="later-card">
-    <h3>${escapeHtml(item.title)}</h3>
-    <p>${escapeHtml(item.note)}</p>
-  </article>`).join("\n");
 
   const html = `<style>
     #resources .resources-page { max-width: 72rem; }
@@ -190,14 +184,12 @@ export function renderResourcesArticle(data = RESOURCES) {
     #resources .person-card,
     #resources .meeting-type,
     #resources .district-note,
-    #resources .later-card,
     #resources .roster-note {
       padding: 18px 20px;
       background: #fff;
       border: 1px solid #d9d8ce;
     }
-    #resources .person-card h3,
-    #resources .later-card h3 { margin-top: 0; }
+    #resources .person-card h3 { margin-top: 0; }
     #resources .person-card p,
     #resources .district-note p,
     #resources .meeting-type p,
@@ -222,19 +214,9 @@ export function renderResourcesArticle(data = RESOURCES) {
       background: #fbf8f1;
     }
     #resources .name-note { font-weight: 700; }
-    #resources .later-grid {
-      display: grid;
-      gap: 14px;
-    }
-    #resources .later-card {
-      background: rgba(208, 160, 64, 0.14);
-      border-top: 4px solid var(--gold, #d0a040);
-    }
-    #resources .later-card .eyebrow { margin-bottom: 8px; }
     @media (min-width: 800px) {
       #resources .resources-page h1 { font-size: 56px; }
-      #resources .person-grid,
-      #resources .later-grid { grid-template-columns: 1fr 1fr; }
+      #resources .person-grid { grid-template-columns: 1fr 1fr; }
       #resources .resource-links { grid-template-columns: 1fr 1fr; }
     }
     @media (max-width: 380px) {
@@ -252,7 +234,6 @@ export function renderResourcesArticle(data = RESOURCES) {
         <li><a href="#budget">County budget</a></li>
         <li><a href="#commissioners">Commissioners</a></li>
         <li><a href="#boards">Boards and committees</a></li>
-        <li><a href="#coming-later">Coming later</a></li>
       </ul>
 
       <section id="meetings">
@@ -284,12 +265,6 @@ export function renderResourcesArticle(data = RESOURCES) {
         <h2>${escapeHtml(boards.heading)}</h2>
         ${optionalParagraph(boards.intro)}
         ${boardHtml}
-      </section>
-
-      <section id="coming-later">
-        <h2>${escapeHtml(later.heading)}</h2>
-        ${optionalParagraph(later.intro)}
-        <div class="later-grid">${laterHtml}</div>
       </section>
     </div>
   </article>`;

@@ -35,18 +35,6 @@
         "sourceUrl": "https://walton.civicweb.net/Portal/MeetingInformation.aspx?type=10"
       },
       {
-        "name": "BCC Public Workshop",
-        "summary": "A properly noticed workshop may be held with fewer than three commissioners present. The Board does not take action unless at least three members are present. Public comment time may be relaxed at a public workshop, and the Board announces that at the meeting.",
-        "sourceLabel": "CivicWeb meeting type and the meeting procedures resolution",
-        "sourceUrl": "https://walton.civicweb.net/Portal/MeetingInformation.aspx?type=41"
-      },
-      {
-        "name": "Special Meeting for Executive Session",
-        "summary": "Any Board meeting besides the regularly scheduled meetings follows the same meeting procedures. County notices for particular executive sessions describe those sessions as closed under Florida Statutes section 286.011(8).",
-        "sourceLabel": "CivicWeb meeting type list",
-        "sourceUrl": "https://walton.civicweb.net/Portal/MeetingInformation.aspx?type=52"
-      },
-      {
         "name": "Planning Commission",
         "summary": "The Planning Commission has the powers, duties, and responsibilities set out in Chapter 163 of the Florida Statutes, as amended. It makes recommendations to the Board of County Commissioners on major development applications and on amendments to the Comprehensive Plan and the Land Development Code.",
         "sourceLabel": "CivicWeb meeting type",
@@ -372,24 +360,6 @@
         ],
         "unnamedSeats": [],
         "alternateRoster": null
-      }
-    ]
-  },
-  "comingLater": {
-    "heading": "Coming later",
-    "intro": "",
-    "items": [
-      {
-        "title": "HOA documents",
-        "note": "Coming later."
-      },
-      {
-        "title": "Bylaws",
-        "note": "Coming later."
-      },
-      {
-        "title": "County staff contacts",
-        "note": "Coming later."
       }
     ]
   }
