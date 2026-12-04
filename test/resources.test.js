@@ -36,6 +36,9 @@ test("resources copy stays plain and uses official county links only", () => {
   assert.equal(/howtheyspendmytaxes/i.test(text), false);
   assert.match(text, /Dan Curry/);
   assert.match(text, /dan\.curry@mywaltonfl\.gov/);
+  assert.match(html, /class="copy-box"/);
+  assert.match(html, /Dan Curry &lt;dan\.curry@mywaltonfl\.gov&gt;,\nWarren Whitaker &lt;w\.whitaker@mywaltonfl\.gov&gt;,\nJim Bagby &lt;jim\.bagby@mywaltonfl\.gov&gt;,\nTony Anderson &lt;tony\.anderson@mywaltonfl\.gov&gt;/);
+  assert.equal(html.includes("Brad Drake"), false);
   assert.match(text, /\(850\) 835-4860/);
   assert.match(text, /Warren Whitaker/);
   assert.match(text, /Jim Bagby/);
