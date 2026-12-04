@@ -241,10 +241,15 @@ test("an admin sees one Admin link on a network hub and a member sees none", () 
     assert.equal(nav.includes('class="header-link" href="/admin"'), false, network);
     assert.equal(/[—–]/.test(nav), false, network);
 
-    const hidden = adminHtml.match(/@media \(max-width: 640px\) \{([\s\S]*?)\n\}/);
-    assert.ok(hidden, network);
-    assert.match(hidden[1], /\.hub-nav a\.header-link/);
-    assert.equal(hidden[1].includes("admin-link"), false, network);
+    const phoneNav = adminHtml.match(/@media \(max-width: 640px\) \{([\s\S]*?)\n\}/);
+    assert.ok(phoneNav, network);
+    assert.match(phoneNav[1], /body\[data-network\] \.hub-nav \{[^}]*flex-wrap:\s*wrap/);
+    assert.match(phoneNav[1], /body\[data-network\] \.hub-nav a\.header-link/);
+    assert.match(phoneNav[1], /position:\s*static/);
+    assert.match(phoneNav[1], /min-height:\s*44px/);
+    assert.equal(phoneNav[1].includes("clip: rect"), false, network);
+    assert.equal(/\.hub-nav a\.header-link\s*\{[^}]*clip:\s*rect\(/.test(adminHtml), false, network);
+    assert.ok(adminHtml.lastIndexOf("flex-wrap: nowrap") < adminHtml.lastIndexOf("@media (max-width: 640px)"), network);
     assert.match(adminHtml, /\.hub-nav a\.admin-link \{[\s\S]*border: 1px solid var\(--gold\);/);
     assert.match(adminHtml, /body\[data-network\] \.site-header \.brand \{ flex: 1 1 auto; min-width: 0; overflow: hidden; \}/);
     assert.match(adminHtml, /@media \(max-width: 479px\) \{\s*body\[data-network\] \.site-header \.header-inner \{ flex-wrap: wrap; row-gap: 6px; \}/);

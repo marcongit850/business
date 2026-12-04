@@ -465,19 +465,6 @@ dialog.contact-dialog { position: fixed; }
   .hub-hero-seal { width: 140px; height: 140px; }
   .hub-layout { gap: 36px; grid-template-columns: minmax(0, 1fr) 260px; }
 }
-@media (max-width: 640px) {
-  .hub-nav a.header-link {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    padding: 0;
-    margin: -1px;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
-    white-space: nowrap;
-    border: 0;
-  }
-}
 @media (max-width: 800px) {
   .site-header .header-inner { flex-direction: row; align-items: center; flex-wrap: nowrap; height: auto; min-height: 64px; padding: 10px 0; }
   .hub-nav { width: auto; margin-left: auto; padding-top: 0; }
@@ -510,11 +497,62 @@ dialog.contact-dialog { position: fixed; }
   .hub-nav a.hub-label { font-size: 11px; }
   .hub-nav a, .hub-nav button.sign-out { font-size: 12px; }
   body[data-network] .site-header .header-inner { gap: 6px; }
-  body[data-network] .hub-nav { gap: 6px; }
-  body[data-network] .hub-nav a.admin-link { padding: 2px 6px; font-size: 10px; letter-spacing: 0.04em; }
-  body[data-network] .hub-nav a.hub-label { letter-spacing: 0.02em; }
 }
 @media (display-mode: standalone) {
   .install-card { display: none; }
+}
+@media (max-width: 640px) {
+  body[data-network] .site-header .header-inner {
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  body[data-network] .site-header .brand,
+  body[data-network] .site-header .brand-name,
+  body[data-network] .site-header .brand-name span {
+    overflow: visible;
+    text-overflow: clip;
+  }
+  body[data-network] .hub-nav {
+    flex: 1 0 100%;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    margin-left: 0;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-start;
+    column-gap: 16px;
+    row-gap: 0;
+    padding-top: 0;
+    padding-bottom: 4px;
+  }
+  body[data-network] .hub-nav a.header-link {
+    position: static;
+    width: auto;
+    height: auto;
+    margin: 0;
+    overflow: visible;
+    clip: auto;
+    white-space: nowrap;
+    border: 0;
+  }
+  body[data-network] .hub-nav a.hub-label,
+  body[data-network] .hub-nav a.header-link,
+  body[data-network] .hub-nav button.sign-out {
+    display: inline-flex;
+    align-items: center;
+    flex: none;
+    min-height: 44px;
+    padding: 10px 0;
+    font-size: 16px;
+    line-height: 1.25;
+  }
+  body[data-network] .hub-nav a.admin-link {
+    align-self: center;
+    min-height: 40px;
+    padding: 8px 12px;
+    font-size: 14px;
+    letter-spacing: 0.06em;
+  }
 }
 `;
