@@ -10,6 +10,7 @@ import { NETWORK_IDS, networkById, networkList } from "./networks.js";
 import { PWA_SHORT_NAMES, pwaAppleTouchPath, pwaManifestPath } from "./pwa.js";
 import { escapeHtml, externalUrl, formatLoginWhen, formatWhen, isEmail, networkLabel, phoneDisplay, phoneHref, renderMarkdown, safeUrl } from "./text.js";
 import { JOIN_ANSWER_KEYS, JOIN_ANSWER_LABELS } from "./join-questions.js";
+import { hubIconPath } from "./hub-favicons.js";
 import { alsoMembershipLinks, hubAsset, networkLoginHref, redirectTourismDomain } from "./hosts.js";
 
 const CSS = `
@@ -214,7 +215,7 @@ function pwaHead(brand) {
   <link rel="apple-touch-icon" href="${pwaAppleTouchPath(brand.id)}">`;
 }
 
-function shell({ title, body, session, admin, network, also, header, mainClass = "", bare = false, env }) {
+function shell({ title, body, session, admin, network, also, header, mainClass = "", bare = false, env, next = "" }) {
   const brand = network ? networkById(network) : null;
   const mode = header || (brand ? "network" : admin ? "admin" : "plain");
   const adminLinks = admin ? `<a href="/admin">Applications</a><a href="/admin/issues">Flagged issues</a><a href="/admin/ideas">Ideas</a><a href="/admin/members">Members</a><a href="/admin/content">Content</a>` : "";
@@ -264,7 +265,7 @@ function shell({ title, body, session, admin, network, also, header, mainClass =
   <title>${escapeHtml(title)}</title>
   <meta name="robots" content="noindex, nofollow">
   <meta name="theme-color" content="#f6f3ec">
-  <link rel="icon" href="${hubAsset("/favicon.png")}" type="image/png">
+  <link rel="icon" href="${hubAsset(hubIconPath({ network, next }))}" type="image/png">
   ${pwaHead(brand)}
   <link rel="stylesheet" href="${hubAsset("/styles.css")}">
   <style>${CSS}${HUB_HOME_CSS}</style>
@@ -298,6 +299,7 @@ export function renderLogin({ network = "", notice = "", next = "", env } = {}) 
     env,
       title: "Sign in",
       header: "signin",
+      next,
       body: `<p class="eyebrow">Members</p><h1>Sign in</h1>
         <p class="lede">Choose a network. Each one has its own sign-in.</p>
         ${note}
@@ -309,6 +311,7 @@ export function renderLogin({ network = "", notice = "", next = "", env } = {}) 
     env,
     title: `Sign in · ${brand.name}`,
     network: brand.id,
+    next,
     body: `<p class="eyebrow">Members</p><h1>Sign in</h1>
       <p class="lede">Sign in to ${escapeHtml(brand.name)}. Enter your email. If that address is approved for this network, a sign-in link is on its way.</p>
       ${note}
