@@ -11,7 +11,7 @@
 //   percentages and a level only after 10 votes are in (or once voting is
 //   closed). Until then they do not see the vote count, the real split,
 //   names, or a level. The member card says results show after 20% of
-//   members' votes are in, and shows a sample graph with example percentages.
+//   members' votes are in, and shows a sample graph at 95% support and 5% oppose.
 // - Comment authors, vote rows, and the person who flagged the issue
 //   are returned only by the admin functions.
 
