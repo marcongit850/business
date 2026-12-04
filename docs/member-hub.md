@@ -154,7 +154,7 @@ The hub button reads Flag a County Issue, so members know it is for county issue
 
 ## Members' issue board
 
-Turned on per network with the var `ISSUE_BOARD_NETWORKS`, a comma list such as `tourism`. It is not set in this repo's `wrangler.toml`, so the live site has no board until that var is added and migration 0008 is applied.
+The Issue Dashboard is on for business, builders, and tourism. `ISSUE_BOARD_NETWORKS` is set to `business,builders,tourism` in `wrangler.toml` and in the preview wrangler files (`preview/wrangler.toml`, `preview-domain/wrangler.leaders.toml`, and `preview-domain/wrangler.tourism.toml`). The board tables come from migration 0008.
 
 - A flagged issue stays private until an admin opens it at `/admin/issues/<id>` and presses Accept and show on board. The admin sets a short board title, a required one-line summary (shown under the title), a description (the form starts with the member's original text so the admin can edit it), the network's position (We support this, We oppose this, or Still reviewing), and the status (Looking into it, In progress, or Resolved). The title and one-line summary should state the proposal plainly, so members know what they are supporting or opposing. They can save changes later or hide it. The position defaults to Still reviewing.
 - Members see the Issue Dashboard at `/hub/<network>/issues`, linked from the hub header and the hub home card. It lists accepted issues newest first, open for voting first and past issues (voting closed) below. Each card shows the board title, one-line summary, description, our position, status, the voting dates, two vote buttons beside the "Share your thoughts with us" comment box, and the results.
