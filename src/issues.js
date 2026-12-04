@@ -17,9 +17,11 @@ export const ISSUE_STATUSES = [
 
 const DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
+export const ISSUE_BODY_LIMIT = 8000;
+
 const LIMITS = {
   title: 160,
-  body: 8000,
+  body: ISSUE_BODY_LIMIT,
   where_text: 300,
   effect: 4000,
   link_url: 500,

@@ -76,6 +76,47 @@ function call(env, path, { who = "", method = "GET", form } = {}) {
   return handleHub(new Request(`https://waltonleaders.org${path}`, { method, headers, body }), env, ui());
 }
 
+function pdfBytes(extra = "hello") {
+  return new Uint8Array(Buffer.from(`%PDF-1.4 ${extra}`));
+}
+
+function docxBytes() {
+  return new Uint8Array(Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.from("word/document.xml")]));
+}
+
+function memoryMedia() {
+  const objects = new Map();
+  return {
+    objects,
+    async put(key, bytes, options) {
+      objects.set(key, { bytes, type: options?.httpMetadata?.contentType || "" });
+    },
+    async get(key) {
+      const item = objects.get(key);
+      return item ? { body: item.bytes } : null;
+    },
+    async delete(key) {
+      objects.delete(key);
+    },
+  };
+}
+
+function postBoard(env, fields, { files = [], who = "admin", issue = ISSUE } = {}) {
+  const data = new FormData();
+  data.set("csrf", CSRF[who]);
+  for (const [key, value] of Object.entries(fields)) {
+    if (Array.isArray(value)) {
+      for (const item of value) data.append(key, String(item ?? ""));
+    } else if (value != null) data.set(key, String(value));
+  }
+  for (const file of files) data.append("board_files", file);
+  return handleHub(new Request(`https://waltonleaders.org/admin/issues/${issue}/board`, {
+    method: "POST",
+    headers: { cookie: `wl_session=${TOKENS[who]}` },
+    body: data,
+  }), env, ui());
+}
+
 async function accept(env, extra = {}) {
   return call(env, `/admin/issues/${ISSUE}/board`, {
     who: "admin",
@@ -320,7 +361,7 @@ test("admin must set a one-line summary, and the description starts from the mem
 test("votes inserted without a stance default to support", async () => {
   const { db, env } = await setup();
   await accept(env);
-  await db.prepare("INSERT INTO issue_votes (issue_id, member_id, created_at) VALUES (?, ?, ?)").bind(ISSUE, BEA, NOW).run();
+  await db.prepare("INSERT INTO issue_votes (issue_id, network, member_id, created_at) VALUES (?, 'tourism', ?, ?)").bind(ISSUE, BEA, NOW).run();
   const row = await db.prepare("SELECT stance FROM issue_votes WHERE issue_id = ? AND member_id = ?").bind(ISSUE, BEA).first();
   assert.equal(row.stance, "support");
   const admin = await (await call(env, `/admin/issues/${ISSUE}`, { who: "admin" })).text();
@@ -357,9 +398,9 @@ async function addApprovedMembers(db, count) {
   return ids;
 }
 
-async function addVotes(db, issueId, memberIds, stance = "support") {
+async function addVotes(db, issueId, memberIds, stance = "support", network = "tourism") {
   for (const id of memberIds) {
-    await db.prepare("INSERT INTO issue_votes (issue_id, member_id, stance, created_at) VALUES (?, ?, ?, ?)").bind(issueId, id, stance, NOW).run();
+    await db.prepare("INSERT INTO issue_votes (issue_id, network, member_id, stance, created_at) VALUES (?, ?, ?, ?, ?)").bind(issueId, network, id, stance, NOW).run();
   }
 }
 
@@ -619,4 +660,352 @@ test("close date is end of day Central, not UTC", async () => {
 test("members cannot vote when the network board is off or they are not in the network", async () => {
   const { env } = await setup("");
   assert.equal((await vote(env, "bea", "support")).status, 404);
+});
+
+test("admin can save a long description and clickable http links", async () => {
+  const { db, env } = await setup();
+  await db.prepare("UPDATE flagged_issues SET link_url = ? WHERE id = ?").bind("https://example.com/agenda", ISSUE).run();
+  const before = await (await call(env, `/admin/issues/${ISSUE}`, { who: "admin" })).text();
+  assert.match(before, /maxlength="8000"/);
+  assert.match(before, /name="board_link_url" maxlength="500" value="https:\/\/example.com\/agenda"/);
+  assert.equal((before.match(/name="board_link_url"/g) || []).length, 5);
+  assert.equal(/[\u2013\u2014]/.test(before), false);
+
+  const ignored = await accept(env);
+  assert.equal(ignored.status, 303);
+  let member = await (await call(env, "/hub/tourism/issues", { who: "bea" })).text();
+  assert.equal(member.includes("example.com/agenda"), false);
+  const cleared = await (await call(env, `/admin/issues/${ISSUE}`, { who: "admin" })).text();
+  assert.equal(cleared.includes('name="board_link_url" maxlength="500" value="https://example.com/agenda"'), false);
+
+  const prefix = "Line one of the county background.\nLine two stays on its own line. ";
+  const body = `${prefix}${"x".repeat(8000 - prefix.length)}`;
+  assert.equal(body.length, 8000);
+  const saved = await postBoard(env, {
+    action: "save",
+    board_title: "Parking at beach accesses",
+    board_line: "County may cut beach parking.",
+    board_summary: body,
+    board_position: "support",
+    status: "looking",
+    board_link_label: ["County agenda", "<img src=x onerror=alert(1)>"],
+    board_link_url: ["https://example.com/agenda", "https://example.com/a?b=1&c=2"],
+  });
+  assert.equal(saved.status, 303);
+  member = await (await call(env, "/hub/tourism/issues", { who: "bea" })).text();
+  assert.match(member, /Line one of the county background\.\nLine two stays on its own line\./);
+  assert.match(member, /href="https:\/\/example.com\/agenda" target="_blank" rel="noopener noreferrer">County agenda</);
+  assert.match(member, /href="https:\/\/example.com\/a\?b=1&amp;c=2" target="_blank" rel="noopener noreferrer">&lt;img src=x onerror=alert\(1\)&gt;</);
+  assert.equal(member.includes("<img src=x"), false);
+  assert.equal(member.includes("850-555-0100"), false);
+  assert.equal(/[\u2013\u2014]/.test(member), false);
+
+  const tooLong = await call(env, `/admin/issues/${ISSUE}/board`, {
+    who: "admin",
+    method: "POST",
+    form: {
+      action: "save",
+      board_title: "Parking at beach accesses",
+      board_line: "County may cut beach parking.",
+      board_summary: `${body}y`,
+      board_position: "support",
+      status: "looking",
+    },
+  });
+  assert.equal(tooLong.status, 400);
+  assert.match(await tooLong.text(), /Keep the description under 8000 characters\./);
+  const stored = await db.prepare("SELECT board_summary, board_links FROM flagged_issues WHERE id = ?").bind(ISSUE).first();
+  assert.equal(stored.board_summary, body);
+
+  const badLink = await postBoard(env, {
+    action: "save",
+    board_title: "Parking at beach accesses",
+    board_line: "County may cut beach parking.",
+    board_summary: body,
+    board_position: "support",
+    status: "looking",
+    board_link_url: ["javascript:alert(1)"],
+    board_link_label: ["Bad"],
+  });
+  assert.equal(badLink.status, 400);
+  assert.match(await badLink.text(), /Each link must be an http or https URL\./);
+  member = await (await call(env, "/hub/tourism/issues", { who: "bea" })).text();
+  assert.equal(member.includes("javascript:"), false);
+  assert.match(member, /County agenda/);
+
+  const labelOnly = await postBoard(env, {
+    action: "save",
+    board_title: "Parking at beach accesses",
+    board_line: "County may cut beach parking.",
+    board_summary: body,
+    board_position: "support",
+    status: "looking",
+    board_link_label: ["Missing address"],
+    board_link_url: [""],
+  });
+  assert.equal(labelOnly.status, 400);
+  assert.match(await labelOnly.text(), /Add an http or https link for each label/);
+
+  const tooMany = await postBoard(env, {
+    action: "save",
+    board_title: "Parking at beach accesses",
+    board_line: "County may cut beach parking.",
+    board_summary: body,
+    board_position: "support",
+    status: "looking",
+    board_link_url: [1, 2, 3, 4, 5, 6].map((n) => `https://example.com/${n}`),
+  });
+  assert.equal(tooMany.status, 400);
+  assert.match(await tooMany.text(), /You can add up to 5 links\./);
+});
+
+test("members download only the board files an admin chose to show", async () => {
+  const { db, env } = await setup();
+  const media = memoryMedia();
+  env.HUB_MEDIA = media;
+  const privateFile = "44444444-4444-4444-8444-444444444444";
+  const otherFile = "55555555-5555-4555-8555-555555555555";
+  const privateKey = `issues/${ISSUE}/${privateFile}`;
+  await media.put(privateKey, pdfBytes("secret-private"));
+  await db.prepare(`INSERT INTO flagged_issue_files
+    (id, issue_id, storage_key, filename, content_type, byte_size, created_at)
+    VALUES (?, ?, ?, 'private-notes.pdf', 'application/pdf', ?, ?)`).bind(privateFile, ISSUE, privateKey, pdfBytes("secret-private").length, NOW).run();
+  await db.prepare(`INSERT INTO flagged_issue_files
+    (id, issue_id, storage_key, filename, content_type, byte_size, created_at)
+    VALUES (?, ?, ?, 'other.pdf', 'application/pdf', 4, ?)`).bind(otherFile, PRIVATE, `issues/${PRIVATE}/${otherFile}`, NOW).run();
+
+  await accept(env);
+  let member = await (await call(env, "/hub/tourism/issues", { who: "bea" })).text();
+  assert.equal(member.includes("private-notes.pdf"), false);
+  assert.equal(member.includes(privateFile), false);
+  const hiddenDownload = await call(env, `/hub/tourism/issues/${ISSUE}/files/${privateFile}`, { who: "bea" });
+  assert.equal(hiddenDownload.status, 404);
+  const adminDownload = await call(env, `/admin/issues/${ISSUE}/files/${privateFile}`, { who: "admin" });
+  assert.equal(adminDownload.status, 200);
+  assert.match(adminDownload.headers.get("content-disposition"), /private-notes\.pdf/);
+  assert.equal(adminDownload.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(Buffer.from(await adminDownload.arrayBuffer()).includes(Buffer.from("secret-private")), true);
+  assert.equal((await call(env, `/admin/issues/${ISSUE}/files/${privateFile}`, { who: "bea" })).status, 404);
+
+  const added = await postBoard(env, {
+    action: "save",
+    board_title: "Parking at beach accesses",
+    board_line: "County may cut beach parking.",
+    board_summary: "Edited for members.",
+    board_position: "support",
+    status: "looking",
+    show_file: [privateFile, otherFile],
+  }, {
+    files: [
+      new File([pdfBytes("agenda-bytes")], "agenda.pdf", { type: "application/pdf" }),
+      new File([docxBytes()], "staff-report.docx", { type: "application/octet-stream" }),
+    ],
+  });
+  assert.equal(added.status, 303, await added.text());
+  const visible = await db.prepare("SELECT id, filename, member_visible FROM flagged_issue_files WHERE issue_id = ? ORDER BY filename").bind(ISSUE).all();
+  assert.deepEqual(visible.results.map((row) => [row.filename, row.member_visible]), [
+    ["agenda.pdf", 1],
+    ["private-notes.pdf", 1],
+    ["staff-report.docx", 1],
+  ]);
+  assert.equal((await db.prepare("SELECT member_visible FROM flagged_issue_files WHERE id = ?").bind(otherFile).first()).member_visible, 0);
+
+  member = await (await call(env, "/hub/tourism/issues", { who: "bea" })).text();
+  assert.match(member, /Documents/);
+  assert.match(member, new RegExp(`href="/hub/tourism/issues/${ISSUE}/files/${privateFile}"`));
+  const agenda = visible.results.find((row) => row.filename === "agenda.pdf");
+  const report = visible.results.find((row) => row.filename === "staff-report.docx");
+  assert.match(member, new RegExp(`href="/hub/tourism/issues/${ISSUE}/files/${agenda.id}">agenda.pdf`));
+  assert.equal(member.includes(privateKey), false);
+  assert.equal(member.includes("other.pdf"), false);
+
+  const pdf = await call(env, `/hub/tourism/issues/${ISSUE}/files/${agenda.id}`, { who: "bea" });
+  assert.equal(pdf.status, 200);
+  assert.equal(pdf.headers.get("content-type"), "application/pdf");
+  assert.match(pdf.headers.get("content-disposition"), /attachment; filename="agenda\.pdf"/);
+  assert.equal(pdf.headers.get("cache-control"), "private, no-store");
+  assert.equal(Buffer.from(await pdf.arrayBuffer()).includes(Buffer.from("agenda-bytes")), true);
+  const head = await call(env, `/hub/tourism/issues/${ISSUE}/files/${report.id}`, { who: "ada", method: "HEAD" });
+  assert.equal(head.status, 200);
+  assert.equal(head.headers.get("content-type"), "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+  assert.equal(await head.arrayBuffer().then((buf) => buf.byteLength), 0);
+
+  const signedOut = await call(env, `/hub/tourism/issues/${ISSUE}/files/${agenda.id}`);
+  assert.equal(signedOut.status, 303);
+  assert.match(signedOut.headers.get("location"), /\/login/);
+  assert.equal((await call(env, `/hub/business/issues/${ISSUE}/files/${agenda.id}`, { who: "bea" })).status, 404);
+  assert.equal((await call(env, `/hub/tourism/issues/${PRIVATE}/files/${otherFile}`, { who: "bea" })).status, 404);
+
+  const hidden = await postBoard(env, {
+    action: "hide",
+    board_title: "Parking at beach accesses",
+    board_line: "County may cut beach parking.",
+    board_summary: "Edited for members.",
+    board_position: "support",
+    status: "looking",
+    show_file: [privateFile, agenda.id, report.id],
+  });
+  assert.equal(hidden.status, 303);
+  assert.equal((await db.prepare("SELECT member_visible FROM flagged_issue_files WHERE id = ?").bind(agenda.id).first()).member_visible, 1);
+  assert.equal((await call(env, `/hub/tourism/issues/${ISSUE}/files/${agenda.id}`, { who: "bea" })).status, 404);
+
+  const shown = await postBoard(env, {
+    action: "show",
+    board_title: "Parking at beach accesses",
+    board_line: "County may cut beach parking.",
+    board_summary: "Edited for members.",
+    board_position: "support",
+    status: "looking",
+    show_file: [privateFile, agenda.id],
+  });
+  assert.equal(shown.status, 303);
+  member = await (await call(env, "/hub/tourism/issues", { who: "bea" })).text();
+  assert.match(member, /agenda\.pdf/);
+  assert.equal(member.includes("staff-report.docx"), false);
+  assert.equal((await call(env, `/hub/tourism/issues/${ISSUE}/files/${report.id}`, { who: "bea" })).status, 404);
+  assert.equal((await call(env, `/admin/issues/${ISSUE}/files/${report.id}`, { who: "admin" })).status, 200);
+
+  const kept = await db.prepare("SELECT COUNT(*) AS n FROM flagged_issue_files WHERE issue_id = ?").bind(ISSUE).first();
+  const badType = await postBoard(env, {
+    action: "save",
+    board_title: "Should not stick",
+    board_line: "County may cut beach parking.",
+    board_summary: "Edited for members.",
+    board_position: "support",
+    status: "looking",
+    show_file: [privateFile, agenda.id],
+  }, { files: [new File([new Uint8Array([0x4d, 0x5a, 0x00, 0x00])], "run.exe")] });
+  assert.equal(badType.status, 400);
+  assert.match(await badType.text(), /PDF, an image, or a Word document/);
+  assert.equal((await db.prepare("SELECT board_title FROM flagged_issues WHERE id = ?").bind(ISSUE).first()).board_title, "Parking at beach accesses");
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM flagged_issue_files WHERE issue_id = ?").bind(ISSUE).first()).n, kept.n);
+
+  const tooMany = await postBoard(env, {
+    action: "save",
+    board_title: "Parking at beach accesses",
+    board_line: "County may cut beach parking.",
+    board_summary: "Edited for members.",
+    board_position: "support",
+    status: "looking",
+    show_file: [privateFile],
+  }, { files: [1, 2, 3, 4, 5].map((n) => new File([pdfBytes(String(n))], `${n}.pdf`, { type: "application/pdf" })) });
+  assert.equal(tooMany.status, 400);
+  assert.match(await tooMany.text(), /You can show up to 5 files on the member card\./);
+
+  delete env.HUB_MEDIA;
+  const noBucket = await postBoard(env, {
+    action: "save",
+    board_title: "Parking at beach accesses",
+    board_line: "County may cut beach parking.",
+    board_summary: "Edited for members.",
+    board_position: "support",
+    status: "looking",
+  }, { files: [new File([pdfBytes("nope")], "extra.pdf", { type: "application/pdf" })] });
+  assert.equal(noBucket.status, 503);
+  assert.match(await noBucket.text(), /File storage is not ready\./);
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM flagged_issue_files WHERE filename = 'extra.pdf'").bind().first()).n, 0);
+});
+
+test("one issue can show on several networks while each network's votes stay separate", async () => {
+  const { db, env } = await setup("business,builders,tourism");
+  const media = memoryMedia();
+  env.HUB_MEDIA = media;
+  const before = await (await call(env, `/admin/issues/${ISSUE}`, { who: "admin" })).text();
+  assert.match(before, /name="board_network" value="tourism" checked/);
+  assert.equal(before.includes('name="board_network" value="business" checked'), false);
+  assert.equal(before.includes('name="board_network" value="builders" checked'), false);
+  assert.equal(/[\u2013\u2014]/.test(before), false);
+
+  const shared = await postBoard(env, {
+    action: "show",
+    board_title: "Shared parking issue",
+    board_line: "County may cut beach parking.",
+    board_summary: "Shared description for both networks.",
+    board_position: "support",
+    status: "looking",
+    board_network_set: "1",
+    board_network: ["tourism", "business"],
+  });
+  assert.equal(shared.status, 303);
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM flagged_issues WHERE board_title = ?").bind("Shared parking issue").first()).n, 1);
+
+  let tourism = await (await call(env, "/hub/tourism/issues", { who: "bea" })).text();
+  assert.match(tourism, /Shared parking issue/);
+  assert.match(tourism, /Shared description for both networks\./);
+  assert.equal((await call(env, "/hub/business/issues", { who: "bea" })).status, 404);
+
+  await db.prepare("INSERT INTO memberships (member_id, network, role, status, created_at, updated_at) VALUES (?, 'business', 'member', 'approved', ?, ?)").bind(BEA, NOW, NOW).run();
+  await db.prepare("INSERT INTO memberships (member_id, network, role, status, created_at, updated_at) VALUES (?, 'builders', 'member', 'approved', ?, ?)").bind(ADA, NOW, NOW).run();
+  let business = await (await call(env, "/hub/business/issues", { who: "bea" })).text();
+  assert.match(business, /Shared parking issue/);
+  assert.match(business, /Shared description for both networks\./);
+  const builders = await (await call(env, "/hub/builders/issues", { who: "ada" })).text();
+  assert.equal(builders.includes("Shared parking issue"), false);
+
+  assert.equal((await call(env, `/hub/tourism/issues/${ISSUE}/vote`, { who: "bea", method: "POST", form: { stance: "support" } })).status, 303);
+  assert.equal((await call(env, `/hub/business/issues/${ISSUE}/vote`, { who: "ada", method: "POST", form: { stance: "support" } })).status, 404);
+  assert.equal((await call(env, `/hub/business/issues/${ISSUE}/vote`, { who: "bea", method: "POST", form: { stance: "oppose" } })).status, 303);
+  const votes = await db.prepare("SELECT network, stance FROM issue_votes WHERE issue_id = ? AND member_id = ? ORDER BY network").bind(ISSUE, BEA).all();
+  assert.deepEqual(votes.results.map((row) => [row.network, row.stance]), [["business", "oppose"], ["tourism", "support"]]);
+
+  const admin = await (await call(env, `/admin/issues/${ISSUE}`, { who: "admin" })).text();
+  const businessAt = admin.indexOf("Business Leaders votes");
+  const tourismAt = admin.indexOf("Tourism votes");
+  assert.ok(businessAt >= 0 && tourismAt > businessAt);
+  const businessBlock = admin.slice(businessAt, tourismAt);
+  const tourismBlock = admin.slice(tourismAt);
+  assert.match(tourismBlock, /Support: 1 \(100%\)/);
+  assert.match(tourismBlock, /Oppose: 0 \(0%\)/);
+  assert.match(tourismBlock, /Voted: 1 of 3 members/);
+  assert.match(tourismBlock, /Bea Voter/);
+  assert.match(businessBlock, /Support: 0 \(0%\)/);
+  assert.match(businessBlock, /Oppose: 1 \(100%\)/);
+  assert.match(businessBlock, /Voted: 1 of 1 members/);
+  assert.match(businessBlock, /Bea Voter/);
+
+  const revised = await postBoard(env, {
+    action: "save",
+    board_title: "Shared parking issue, revised",
+    board_line: "County may cut beach parking.",
+    board_summary: "One description, updated once.",
+    board_position: "oppose",
+    status: "looking",
+    board_network_set: "1",
+    board_network: ["tourism", "business"],
+  });
+  assert.equal(revised.status, 303);
+  tourism = await (await call(env, "/hub/tourism/issues", { who: "bea" })).text();
+  business = await (await call(env, "/hub/business/issues", { who: "bea" })).text();
+  assert.match(tourism, /Shared parking issue, revised/);
+  assert.match(business, /Shared parking issue, revised/);
+  assert.match(tourism, /One description, updated once\./);
+  assert.match(business, /One description, updated once\./);
+  assert.match(tourism, /Our position: We oppose this/);
+  assert.match(business, /Our position: We oppose this/);
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM flagged_issues WHERE id = ?").bind(ISSUE).first()).n, 1);
+
+  const none = await postBoard(env, {
+    action: "save",
+    board_title: "Should not replace",
+    board_line: "County may cut beach parking.",
+    board_summary: "One description, updated once.",
+    board_position: "oppose",
+    status: "looking",
+    board_network_set: "1",
+    board_network: [],
+  });
+  assert.equal(none.status, 400);
+  assert.match(await none.text(), /Choose at least one network\./);
+  assert.match(await (await call(env, "/hub/tourism/issues", { who: "bea" })).text(), /Shared parking issue, revised/);
+
+  const fileId = "44444444-4444-4444-8444-444444444444";
+  await media.put(`issues/${ISSUE}/${fileId}`, pdfBytes("shared-file"));
+  await db.prepare(`INSERT INTO flagged_issue_files
+    (id, issue_id, storage_key, filename, content_type, byte_size, created_at, member_visible)
+    VALUES (?, ?, ?, 'shared.pdf', 'application/pdf', ?, ?, 1)`).bind(fileId, ISSUE, `issues/${ISSUE}/${fileId}`, pdfBytes("shared-file").length, NOW).run();
+  const businessFile = await call(env, `/hub/business/issues/${ISSUE}/files/${fileId}`, { who: "bea" });
+  assert.equal(businessFile.status, 200);
+  assert.equal(Buffer.from(await businessFile.arrayBuffer()).includes(Buffer.from("shared-file")), true);
+  assert.equal((await call(env, `/hub/tourism/issues/${ISSUE}/files/${fileId}`, { who: "ada" })).status, 200);
+  assert.equal((await call(env, `/hub/builders/issues/${ISSUE}/files/${fileId}`, { who: "ada" })).status, 404);
 });

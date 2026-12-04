@@ -5,7 +5,7 @@ import { emailHref, facebookHref, inviteShare, linkedinHref, smsHref, xHref } fr
 import { actionEarnText, emptyPoints, POINT_VALUES, POINTS_EARN, pointsBreakdown } from "./points.js";
 import { IDEA_BODY_LIMIT, ideaStatusLabel } from "./ideas.js";
 import { ISSUE_STATUSES, issueStatusLabel } from "./issues.js";
-import { BOARD_LINE_LIMIT, BOARD_LINE_PLACEHOLDER, BOARD_POSITIONS, BOARD_STATUSES, BOARD_SUMMARY_LIMIT, BOARD_TITLE, BOARD_TITLE_LIMIT, COMMENT_LIMIT, DEFAULT_OPPOSE_LABEL, DEFAULT_SUPPORT_LABEL, FORMAL_SHARE, INVOLVED_SHARE, RESULTS_VOTE_FLOOR, VOTE_LABEL_LIMIT, boardEnabled, boardPositionLabel, closeDateLabel } from "./issue-board.js";
+import { BOARD_LINE_LIMIT, BOARD_LINE_PLACEHOLDER, BOARD_LINK_LABEL_LIMIT, BOARD_LINK_SLOTS, BOARD_POSITIONS, BOARD_STATUSES, BOARD_SUMMARY_LIMIT, BOARD_TITLE, BOARD_TITLE_LIMIT, COMMENT_LIMIT, DEFAULT_OPPOSE_LABEL, DEFAULT_SUPPORT_LABEL, FORMAL_SHARE, INVOLVED_SHARE, RESULTS_VOTE_FLOOR, VOTE_LABEL_LIMIT, boardEnabled, boardLinkDraft, boardPositionLabel, closeDateLabel } from "./issue-board.js";
 import { NETWORK_IDS, networkById, networkList } from "./networks.js";
 import { PWA_SHORT_NAMES, pwaAppleTouchPath, pwaManifestPath } from "./pwa.js";
 import { escapeHtml, externalUrl, formatLoginWhen, formatWhen, isEmail, networkLabel, phoneDisplay, phoneHref, renderMarkdown, safeUrl } from "./text.js";
@@ -29,6 +29,18 @@ const CSS = `
   font: inherit; font-size: 16px; padding: 12px 14px;
 }
 .stack textarea { min-height: 140px; resize: vertical; }
+.stack textarea.board-description { min-height: 280px; }
+.board-link-row { display: grid; gap: 10px; margin: 0 0 12px; }
+.board-link-row:last-child { margin-bottom: 0; }
+@media (min-width: 800px) {
+  .board-link-row { grid-template-columns: 0.8fr 1.2fr; align-items: end; }
+}
+.stack .board-file-picks { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.stack .board-file-picks label { display: flex; gap: 8px; align-items: center; font-size: 16px; font-weight: 700; letter-spacing: 0; text-transform: none; }
+.stack .board-file-picks input { width: auto; }
+.stack .board-network-picks { display: grid; gap: 8px; }
+.stack .board-network-picks label { display: flex; gap: 8px; align-items: center; font-size: 16px; font-weight: 700; letter-spacing: 0; text-transform: none; }
+.stack .board-network-picks input { width: auto; }
 .hub-table { width: 100%; border-collapse: collapse; background: #fff; }
 .hub-table th, .hub-table td { text-align: left; padding: 12px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
 .hub-table th { font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; }
@@ -1656,6 +1668,12 @@ const BOARD_CSS = `
   main.board-page .board-position.oppose { background: #fdecea; color: #8a1f11; }
   main.board-page .board-position.reviewing { background: #fff4d6; color: #6a4b00; }
   main.board-page .board-line { font-size: 22px; font-weight: 700; margin: 0 0 12px; line-height: 1.35; }
+  .board-links { list-style: none; margin: 0 0 16px; padding: 0; display: grid; gap: 8px; }
+  main.board-page .board-links a { font-size: 20px; font-weight: 700; overflow-wrap: anywhere; }
+  .board-files { margin: 0 0 16px; }
+  main.board-page .board-files h3 { font-size: 22px; margin: 0 0 10px; }
+  .board-files ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 10px; }
+  main.board-page .board-files .button { width: auto; max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: left; }
   main.board-page .board-item h2 { margin-bottom: 8px; }
   main.board-page .button { font-size: 20px; font-weight: 700; letter-spacing: 0; text-transform: none; min-height: 64px; padding: 18px 26px; border-radius: 12px; cursor: pointer; line-height: 1.2; }
   .board-summary-row { display: flex; flex-wrap: wrap; gap: 14px; margin: 22px 0 0; }
@@ -1824,6 +1842,50 @@ function boardLevelBadge(issue) {
   return "";
 }
 
+function boardDetailLinks(issue) {
+  const links = Array.isArray(issue.links) ? issue.links : [];
+  if (!links.length) return "";
+  return `<ul class="board-links">${links.map((link) => `<li><a class="text-link" href="${escapeHtml(link.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(link.label || link.url)}</a></li>`).join("")}</ul>`;
+}
+
+function boardDetailFiles(network, issue) {
+  const files = Array.isArray(issue.files) ? issue.files : [];
+  if (!files.length) return "";
+  return `<div class="board-files"><h3>Documents</h3><ul>${files.map((file) => `<li><a class="button secondary" href="/hub/${escapeHtml(network)}/issues/${escapeHtml(issue.id)}/files/${escapeHtml(file.id)}">${escapeHtml(file.filename || "Document")}</a></li>`).join("")}</ul></div>`;
+}
+
+function boardLinkRows(issue) {
+  const draft = boardLinkDraft(issue);
+  const rows = [];
+  for (let i = 0; i < BOARD_LINK_SLOTS; i += 1) {
+    const link = draft[i] || { url: "", label: "" };
+    rows.push(`<div class="board-link-row">
+          <label>Link label<input name="board_link_label" maxlength="${BOARD_LINK_LABEL_LIMIT}" value="${escapeHtml(link.label || "")}" placeholder="County agenda"></label>
+          <label>Web address<input name="board_link_url" maxlength="500" value="${escapeHtml(link.url || "")}" placeholder="https://" inputmode="url"></label>
+        </div>`);
+  }
+  return rows.join("");
+}
+
+function boardNetworkChecks(selected) {
+  const picked = new Set(selected || []);
+  return `<div class="board-network-picks">${NETWORK_IDS.map((id) => {
+    const checked = picked.has(id) ? " checked" : "";
+    return `<label><input type="checkbox" name="board_network" value="${id}"${checked}> ${escapeHtml(networkLabel(id))}</label>`;
+  }).join("")}</div>`;
+}
+
+function boardFilePicks(issue, files) {
+  const rows = Array.isArray(files) ? files : [];
+  if (!rows.length) return `<p class="meta">No files on this issue yet.</p>`;
+  return `<ul class="board-file-picks">${rows.map((file) => {
+    const checked = Number(file.member_visible) === 1 ? " checked" : "";
+    return `<li><label><input type="checkbox" name="show_file" value="${escapeHtml(file.id)}"${checked}> Show on the member card</label> <a class="text-link" href="/admin/issues/${escapeHtml(issue.id)}/files/${escapeHtml(file.id)}">${escapeHtml(file.filename || "File")}</a></li>`;
+  }).join("")}</ul>`;
+}
+
+const BOARD_FILE_ACCEPT = ".pdf,.png,.jpg,.jpeg,.webp,.gif,.docx,application/pdf,image/jpeg,image/png,image/webp,image/gif,application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+
 function boardItem(network, session, issue, commentOpen, commentDraft, commentError) {
   const statusClass = BOARD_STATUS_CLASS[issue.status] || "looking";
   const position = issue.position || "reviewing";
@@ -1844,6 +1906,8 @@ function boardItem(network, session, issue, commentOpen, commentDraft, commentEr
     <h2>${escapeHtml(issue.title)}</h2>
     ${issue.line ? `<p class="board-line">${escapeHtml(issue.line)}</p>` : ""}
     ${issue.summary ? `<p class="issue-body">${escapeHtml(issue.summary)}</p>` : ""}
+    ${boardDetailLinks(issue)}
+    ${boardDetailFiles(network, issue)}
     ${dates}
     <div class="board-split">
       <div class="board-vote">
@@ -1933,9 +1997,20 @@ export function renderBoardAdminPanel({ session, issue, board }) {
   const closeHint = memberDate
     ? `The member said the meeting or deadline is ${escapeHtml(closeDateLabel(memberDate))}. When you first accept an issue and leave this blank, voting closes on that date.`
     : `No date from the member. If you leave this blank, voting stays open.`;
-  const pct = Math.round((board.participation || 0) * 100);
-  const levelPill = board.level === "formal" ? "Formal stance" : board.level === "involved" ? "Involved" : "No votes yet";
   const votingState = board.closed ? `Voting closed ${escapeHtml(closeDateLabel(closesOn))}` : closesOn ? `Voting open through ${escapeHtml(closeDateLabel(closesOn))}` : "Voting open, no close date";
+  const networkNames = (board.networks || []).map((id) => networkLabel(id)).filter(Boolean).join(", ");
+  const networkVotes = (board.networkVotes || []).map((item) => {
+    const pct = Math.round((item.participation || 0) * 100);
+    const levelPill = item.level === "formal" ? "Formal stance" : item.level === "involved" ? "Involved" : "No votes yet";
+    const off = item.posted ? "" : `<p class="meta">Not on this board now. These votes stay on file.</p>`;
+    return `<h3>${escapeHtml(item.label)} votes (admin only)</h3>
+      ${off}
+      <p class="app-pills"><span class="pill">Support: ${item.support} (${item.percents.support}%)</span><span class="pill">Oppose: ${item.oppose} (${item.percents.oppose}%)</span><span class="pill">Voted: ${item.votes} of ${item.eligible} members (${pct}%)</span><span class="pill">${levelPill}</span></p>
+      <h3>Members who chose "${escapeHtml(supportLabel || DEFAULT_SUPPORT_LABEL)}" (admin only)</h3>
+      ${voterList(item.supportVoters, "No one yet.")}
+      <h3>Members who chose "${escapeHtml(opposeLabel || DEFAULT_OPPOSE_LABEL)}" (admin only)</h3>
+      ${voterList(item.opposeVoters, "No one yet.")}`;
+  }).join("");
   const comments = board.comments.length
     ? `<ul class="admin-comments">${board.comments.map((row) => `<li><p class="meta">${escapeHtml(row.display_name || "")} · ${escapeHtml(formatWhen(row.created_at))} CT</p><p class="issue-body">${escapeHtml(row.body || "")}</p></li>`).join("")}</ul>`
     : `<p>No comments yet.</p>`;
@@ -1946,16 +2021,27 @@ export function renderBoardAdminPanel({ session, issue, board }) {
        <button class="button secondary" type="submit" name="action" value="save">Save without showing</button>`;
   return `<section class="admin-board" id="board">
       <h2>Members' board</h2>
-      <p class="app-pills">${stateLine}<span class="pill">Support: ${board.support} (${board.percents.support}%)</span><span class="pill">Oppose: ${board.oppose} (${board.percents.oppose}%)</span><span class="pill">Voted: ${board.votes} of ${board.eligible} members (${pct}%)</span><span class="pill">${levelPill}</span><span class="pill">${votingState}</span><span class="pill">Comments: ${board.comments.length}</span></p>
-      <p class="meta">Members see the board title, the one-line summary, the description, our position, and the status. They vote support or oppose and can change their vote until voting closes. They can send a private comment. They see percentages only, never names or counts.</p>
-      <form class="stack" method="post" action="/admin/issues/${escapeHtml(issue.id)}/board">
+      <p class="app-pills">${stateLine}<span class="pill">${escapeHtml(networkNames || "No network")}</span><span class="pill">${votingState}</span><span class="pill">Comments: ${board.comments.length}</span></p>
+      <p class="meta">Members of each network you check see the board title, the one-line summary, the description, the links, and the files you show, plus our position and the status. Each network's votes are counted on their own. A member can vote only on a network they belong to. They see percentages only, never names or counts.</p>
+      <form class="stack" method="post" enctype="multipart/form-data" action="/admin/issues/${escapeHtml(issue.id)}/board">
         <input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}">
         <label>Board title<input name="board_title" maxlength="${BOARD_TITLE_LIMIT}" value="${escapeHtml(issue.board_title || "")}" placeholder="${escapeHtml(issue.title || "")}"></label>
         <p class="meta">Write the title as the proposal itself, so members know what they are supporting or opposing. Leave blank to use the member's title.</p>
         <label>Short summary for members<input name="board_line" maxlength="${BOARD_LINE_LIMIT}" value="${escapeHtml(issue.board_line || "")}" placeholder="${escapeHtml(BOARD_LINE_PLACEHOLDER)}"></label>
         <p class="meta">One line, shown under the title, that states the proposal plainly. Required before the issue can go on the board.</p>
-        <label>Description for members<textarea name="board_summary" maxlength="${BOARD_SUMMARY_LIMIT}">${escapeHtml(descriptionValue)}</textarea></label>
-        <p class="meta">This starts as the member's original description. Edit it before you show the issue on the board.</p>
+        <label>Description for members<textarea class="board-description" name="board_summary" maxlength="${BOARD_SUMMARY_LIMIT}" rows="12">${escapeHtml(descriptionValue)}</textarea></label>
+        <p class="meta">You can write up to ${BOARD_SUMMARY_LIMIT} characters. This starts as the member's original description. Edit it before you show the issue on the board.</p>
+        <fieldset style="border:0;padding:0;margin:0">
+          <legend style="font-weight:700;margin-bottom:6px">Links for members</legend>
+          <p class="meta">Add up to ${BOARD_LINK_SLOTS} links, such as a county agenda. Use an http or https address. The member's link is filled in here until you save this section. Members can click these on the Issue Dashboard. Leave a row blank to skip it.</p>
+          ${boardLinkRows(issue)}
+        </fieldset>
+        <fieldset style="border:0;padding:0;margin:0">
+          <legend style="font-weight:700;margin-bottom:6px">Files for members</legend>
+          <p class="meta">PDF, images, or Word documents. Up to 5 files on the member card, 10 MB each. Check a file to show it to approved members of a network where this issue is on the board. Unchecked files stay private to admin. Files you attach here are shown on the member card.</p>
+          ${boardFilePicks(issue, board.files)}
+          <label>Attach files<input type="file" name="board_files" multiple accept="${BOARD_FILE_ACCEPT}"></label>
+        </fieldset>
         <fieldset style="border:0;padding:0;margin:0 0 16px">
           <legend style="font-weight:700;margin-bottom:6px">Our position</legend>
           <p class="meta">Members see this label on the board.</p>
@@ -1968,15 +2054,18 @@ export function renderBoardAdminPanel({ session, issue, board }) {
           <p class="meta">Leave blank to use the standard labels. Change them only when the standard wording would be confusing for this issue.</p>
           <label>Voting closes at the end of<input type="date" name="vote_closes_on" value="${escapeHtml(closeValue)}"></label>
           <p class="meta">Central Time. After this date members cannot vote or change a vote, and results stay visible. ${closeHint}</p>
-          <p class="meta">Status levels use the share of votes cast that the leading side holds (the larger of support or oppose, out of all votes): Involved at ${Math.round(INVOLVED_SHARE * 100)}% or more, Formal stance at ${Math.round(FORMAL_SHARE * 100)}% or more. You always see the counts and who voted. Members see results only after ${RESULTS_VOTE_FLOOR} votes are in, or once voting is closed.</p>
+          <p class="meta">Status levels use the share of votes cast on that network that the leading side holds (the larger of support or oppose, out of all votes on that network): Involved at ${Math.round(INVOLVED_SHARE * 100)}% or more, Formal stance at ${Math.round(FORMAL_SHARE * 100)}% or more. You always see each network's counts and who voted. Members of that network see results only after ${RESULTS_VOTE_FLOOR} votes are in on that network, or once voting is closed.</p>
+        </fieldset>
+        <fieldset style="border:0;padding:0;margin:0 0 16px">
+          <legend style="font-weight:700;margin-bottom:6px">Networks</legend>
+          <p class="meta">Show this one issue on Business Leaders, Builders, Tourism, or any combination. The title, description, links, and files stay the same on every network you check. Votes stay separate.</p>
+          <input type="hidden" name="board_network_set" value="1">
+          ${boardNetworkChecks(board.networks)}
         </fieldset>
         <label>Board status<select name="status">${options}</select></label>
         <div class="board-admin-buttons" style="display:flex;gap:12px;flex-wrap:wrap">${primary}</div>
       </form>
-      <h3>Members who chose "${escapeHtml(supportLabel || DEFAULT_SUPPORT_LABEL)}" (admin only)</h3>
-      ${voterList(board.supportVoters, "No one yet.")}
-      <h3>Members who chose "${escapeHtml(opposeLabel || DEFAULT_OPPOSE_LABEL)}" (admin only)</h3>
-      ${voterList(board.opposeVoters, "No one yet.")}
+      ${networkVotes}
       <h3>Comments (admin only)</h3>
       ${comments}
     </section>`;

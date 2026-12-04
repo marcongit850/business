@@ -55,6 +55,7 @@ import {
   deleteBoardRowsForMember,
   issueBoardAdmin,
   listBoardIssues,
+  readBoardFile,
   updateBoard,
 } from "./issue-board.js";
 import { publicOrigin, requestPinnedNetwork, tourismDomainRedirect } from "./hosts.js";
@@ -730,17 +731,33 @@ async function issueAdminRoute(request, env, db, session, id, action, fileId, ur
     if (!board) return page(renderMessage({ env, title: "Members' board", message: "The members' board is not turned on, or it needs the latest database migration.", session, admin: true }), 503);
     const form = await request.formData();
     if (!(await csrfOk(session, form))) return page(renderMessage({ env, title: "Form expired", message: "The form expired. Reload the page and try again.", session, admin: true }), 403);
-    const result = await updateBoard(db, id, String(form.get("action") || ""), {
-      board_title: form.get("board_title"),
-      board_line: form.get("board_line"),
-      board_summary: form.get("board_summary"),
-      board_position: form.get("board_position"),
-      vote_support_label: form.get("vote_support_label"),
-      vote_oppose_label: form.get("vote_oppose_label"),
-      vote_closes_on: form.get("vote_closes_on"),
-      status: form.get("status"),
-    }, nowIso());
-    if (!result.ok) return page(renderFlaggedIssue({ env, session, ...loaded, message: result.error }), 400);
+    const uploads = [];
+    for (const item of form.getAll("board_files")) {
+      if (!item || typeof item.arrayBuffer !== "function" || !item.size) continue;
+      uploads.push({ filename: String(item.name || ""), bytes: new Uint8Array(await item.arrayBuffer()) });
+    }
+    let result;
+    try {
+      result = await updateBoard(db, id, String(form.get("action") || ""), {
+        board_title: form.get("board_title"),
+        board_line: form.get("board_line"),
+        board_summary: form.get("board_summary"),
+        board_position: form.get("board_position"),
+        board_link_url: form.getAll("board_link_url"),
+        board_link_label: form.getAll("board_link_label"),
+        show_file: form.getAll("show_file"),
+        board_network: form.getAll("board_network"),
+        board_network_set: form.get("board_network_set"),
+        vote_support_label: form.get("vote_support_label"),
+        vote_oppose_label: form.get("vote_oppose_label"),
+        vote_closes_on: form.get("vote_closes_on"),
+        status: form.get("status"),
+      }, nowIso(), { media: env.HUB_MEDIA, files: uploads });
+    } catch (error) {
+      if (!missingTable(error) && !missingColumn(error)) throw error;
+      return page(renderMessage({ env, title: "Members' board", message: "The members' board needs the latest database migration before these details can be saved.", session, admin: true }), 503);
+    }
+    if (!result.ok) return page(renderFlaggedIssue({ env, session, ...loaded, message: result.error }), result.status || 400);
     return redirect(`/admin/issues/${id}?board=${result.visible ? "shown" : "saved"}#board`);
   }
   if (action === "/status" && request.method === "POST") {
@@ -765,12 +782,29 @@ async function downloadIssueFile(request, env, db, session, issueId, fileId, pag
     return page(renderMessage({ env, title: "Not found", message: "That page is not available.", session, admin: true }), 404);
   }
   if (!file) return page(renderMessage({ env, title: "Not found", message: "That page is not available.", session, admin: true }), 404);
+  return attachmentResponse(request, page, file);
+}
+
+function attachmentResponse(request, page, file) {
   const headers = new Headers(page("").headers);
+  const filename = String(file.filename || "file").replace(/[\r\n"]/g, "");
   headers.set("Content-Type", file.contentType || "application/octet-stream");
-  headers.set("Content-Disposition", `attachment; filename="${file.filename.replace(/"/g, "")}"`);
+  headers.set("Content-Disposition", `attachment; filename="${filename}"`);
   headers.set("Cache-Control", "private, no-store");
   headers.set("X-Content-Type-Options", "nosniff");
   return new Response(request.method === "HEAD" ? null : file.body, { headers });
+}
+
+async function downloadBoardFile(request, env, db, session, admin, network, also, issueId, fileId, page) {
+  let file;
+  try {
+    file = await readBoardFile(db, env.HUB_MEDIA, { network, issueId, fileId });
+  } catch (error) {
+    if (!missingTable(error) && !missingColumn(error)) throw error;
+    return page(renderMessage({ env, title: "Not found", message: "That page is not available.", session, admin, network, also }), 404);
+  }
+  if (!file) return page(renderMessage({ env, title: "Not found", message: "That page is not available.", session, admin, network, also }), 404);
+  return attachmentResponse(request, page, file);
 }
 
 async function applicationRoute(request, env, db, session, id, action, page, redirect) {
@@ -1948,6 +1982,15 @@ async function memberRoutes(request, env, db, url, page, redirect) {
   }
   const mediaMatch = path.match(/^\/hub\/media\/([0-9a-f-]{36})$/);
   if (mediaMatch && (request.method === "GET" || request.method === "HEAD")) return serveMedia(request, env, db, session, admin, memberships, mediaMatch[1], page);
+  const boardFile = path.match(/^\/hub\/(business|builders|tourism)\/issues\/([0-9a-f-]{36})\/files\/([0-9a-f-]{36})$/);
+  if (boardFile && (request.method === "GET" || request.method === "HEAD")) {
+    const boardNetwork = boardFile[1];
+    const boardAlso = memberships.filter((id) => id !== boardNetwork);
+    if ((pinned && boardNetwork !== pinned) || !memberships.includes(boardNetwork) || !boardEnabled(env, boardNetwork)) {
+      return page(renderMessage({ env, title: "Not found", message: "That page is not available.", session, admin }), 404);
+    }
+    return downloadBoardFile(request, env, db, session, admin, boardNetwork, boardAlso, boardFile[2], boardFile[3], page);
+  }
   const boardAction = path.match(/^\/hub\/(business|builders|tourism)\/issues\/([0-9a-f-]{36})\/(vote|comment)$/);
   if (boardAction) {
     const boardNetwork = boardAction[1];
