@@ -259,6 +259,7 @@ test("an admin sees one Admin link on a network hub and a member sees none", () 
     });
     const memberNav = accountNav(memberHtml);
     assert.equal(memberNav.includes("/admin"), false, network);
+    assert.match(memberNav, new RegExp(`href="https://${network === "business" ? "waltonleaders.org" : network === "builders" ? "waltonbuildersnetwork.org" : "waltontourism.org"}/resources">Resources</a>`), network);
     assert.equal(memberNav.includes(">Admin<"), false, network);
     assert.equal(memberNav.includes("admin-link"), false, network);
     assert.match(memberNav, /Member Hub/, network);
@@ -291,6 +292,35 @@ test("an admin sees one Admin link on a network hub and a member sees none", () 
   assert.equal(adminNav.includes("admin-link"), false);
   assert.equal(adminNav.includes(">Admin<"), false);
   assert.equal(/[—–]/.test(adminNav), false);
+});
+
+test("a logged-in hub header adds Resources before Profile and the hero seal loads through hub assets", () => {
+  const sites = {
+    business: "https://waltonleaders.org/resources",
+    builders: "https://waltonbuildersnetwork.org/resources",
+    tourism: "https://waltontourism.org/resources",
+  };
+  const env = { ISSUE_BOARD_NETWORKS: "business,builders,tourism" };
+  for (const network of ["business", "builders", "tourism"]) {
+    const html = renderNetworkHub({
+      session,
+      admin: true,
+      network,
+      env,
+      profile: { name: "Marc Douglass" },
+      posts: [],
+    });
+    const nav = accountNav(html);
+    assert.match(
+      nav,
+      new RegExp(`Member Hub</a><a class="header-link" href="/hub/${network}/issues">Issue Dashboard</a><a class="header-link" href="${sites[network]}">Resources</a><a class="header-link" href="/hub/${network}/profile">Profile</a><a class="admin-link" href="/admin">Admin</a>`),
+      network,
+    );
+    assert.match(nav, /<button class="sign-out" type="submit">Sign out<\/button>/, network);
+    assert.match(html, /class="hub-hero-seal [^"]*" src="\/hub-assets\/assets\/networks\/[^"]+" alt="[^"]+ logo"/, network);
+    assert.equal(html.includes('src="/assets/networks/'), false, network);
+    assert.equal(/[—–]/.test(nav), false, network);
+  }
 });
 
 test("action cards in the hub grid align to the top and keep equal height", () => {
