@@ -746,6 +746,8 @@ async function issueAdminRoute(request, env, db, session, id, action, fileId, ur
         board_link_url: form.getAll("board_link_url"),
         board_link_label: form.getAll("board_link_label"),
         show_file: form.getAll("show_file"),
+        board_network: form.getAll("board_network"),
+        board_network_set: form.get("board_network_set"),
         vote_support_label: form.get("vote_support_label"),
         vote_oppose_label: form.get("vote_oppose_label"),
         vote_closes_on: form.get("vote_closes_on"),

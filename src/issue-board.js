@@ -1,5 +1,5 @@
 // Members' issue board. Flagged issues stay private until an admin
-// accepts one. Accepted issues show on the board for their network with a
+// accepts one. Accepted issues show on each network an admin checked, with a
 // title, a one-line summary, a description, links, files the admin chose
 // to show, the network's position, and a status. Members vote support or
 // oppose on each card and can send a private comment to the admins. "Our
@@ -21,7 +21,7 @@
 
 import { ISSUE_BODY_LIMIT, ISSUE_STATUSES, MAX_ISSUE_FILE_BYTES, MAX_ISSUE_FILES, issueFilename, sniffIssueFile } from "./issues.js";
 import { NETWORK_IDS } from "./networks.js";
-import { cleanLine, safeUrl } from "./text.js";
+import { cleanLine, networkLabel, safeUrl } from "./text.js";
 
 export const BOARD_TITLE = "Issue Dashboard";
 export const BOARD_TITLE_LIMIT = 120;
@@ -69,6 +69,35 @@ export function boardNetworks(env) {
 
 export function boardEnabled(env, network) {
   return boardNetworks(env).includes(network);
+}
+
+// The issue is on this network's board when an admin checked that network.
+// Rows saved before that choice existed still show on the network they belong to.
+const BOARD_NETWORK_MATCH = `(
+  EXISTS (SELECT 1 FROM issue_board_networks n WHERE n.issue_id = i.id AND n.network = ?)
+  OR (NOT EXISTS (SELECT 1 FROM issue_board_networks n WHERE n.issue_id = i.id) AND i.network = ?)
+)`;
+
+function chosenNetworks(value) {
+  const seen = new Set();
+  for (const item of textList(value)) {
+    const id = String(item || "").trim().toLowerCase();
+    if (NETWORK_IDS.includes(id)) seen.add(id);
+  }
+  return NETWORK_IDS.filter((id) => seen.has(id));
+}
+
+async function loadBoardNetworks(db, issueId) {
+  const result = await db.prepare("SELECT network FROM issue_board_networks WHERE issue_id = ?").bind(issueId).all();
+  const found = new Set((result.results || []).map((row) => row.network));
+  return NETWORK_IDS.filter((id) => found.has(id));
+}
+
+async function saveBoardNetworks(db, issueId, networks) {
+  await db.prepare("DELETE FROM issue_board_networks WHERE issue_id = ?").bind(issueId).run();
+  for (const network of networks) {
+    await db.prepare("INSERT INTO issue_board_networks (issue_id, network) VALUES (?, ?)").bind(issueId, network).run();
+  }
 }
 
 export function validateBoardEdit(input, { requireLine = false } = {}) {
@@ -305,22 +334,22 @@ export async function listBoardIssues(db, network, memberId, now) {
         i.status,
         i.accepted_at,
         i.vote_support_label, i.vote_oppose_label, i.vote_closes_on,
-        (SELECT v.stance FROM issue_votes v WHERE v.issue_id = i.id AND v.member_id = ?) AS my_stance,
-        (SELECT COUNT(*) FROM issue_votes v JOIN memberships ms ON ms.member_id = v.member_id AND ms.network = i.network AND ms.status = 'approved'
-           WHERE v.issue_id = i.id AND v.stance = 'support') AS support,
-        (SELECT COUNT(*) FROM issue_votes v JOIN memberships ms ON ms.member_id = v.member_id AND ms.network = i.network AND ms.status = 'approved'
-           WHERE v.issue_id = i.id AND v.stance = 'oppose') AS oppose
+        (SELECT v.stance FROM issue_votes v WHERE v.issue_id = i.id AND v.member_id = ? AND v.network = ?) AS my_stance,
+        (SELECT COUNT(*) FROM issue_votes v JOIN memberships ms ON ms.member_id = v.member_id AND ms.network = v.network AND ms.status = 'approved'
+           WHERE v.issue_id = i.id AND v.network = ? AND v.stance = 'support') AS support,
+        (SELECT COUNT(*) FROM issue_votes v JOIN memberships ms ON ms.member_id = v.member_id AND ms.network = v.network AND ms.status = 'approved'
+           WHERE v.issue_id = i.id AND v.network = ? AND v.stance = 'oppose') AS oppose
      FROM flagged_issues i
-     WHERE i.network = ? AND i.board_visible = 1 AND i.status != 'new'
+     WHERE i.board_visible = 1 AND i.status != 'new' AND ${BOARD_NETWORK_MATCH}
      ORDER BY i.accepted_at DESC, i.created_at DESC`,
-  ).bind(memberId || "", network).all();
+  ).bind(memberId || "", network, network, network, network, network).all();
   const fileResult = await db.prepare(
     `SELECT f.id, f.issue_id, f.filename
      FROM flagged_issue_files f
      JOIN flagged_issues i ON i.id = f.issue_id
-     WHERE i.network = ? AND i.board_visible = 1 AND i.status != 'new' AND f.member_visible = 1
+     WHERE i.board_visible = 1 AND i.status != 'new' AND f.member_visible = 1 AND ${BOARD_NETWORK_MATCH}
      ORDER BY f.created_at, f.filename`,
-  ).bind(network).all();
+  ).bind(network, network).all();
   const files = new Map();
   for (const file of fileResult.results || []) {
     const list = files.get(file.issue_id) || [];
@@ -357,26 +386,28 @@ export async function listBoardIssues(db, network, memberId, now) {
 
 async function boardIssue(db, network, issueId) {
   return db.prepare(
-    "SELECT id FROM flagged_issues WHERE id = ? AND network = ? AND board_visible = 1 AND status != 'new'",
-  ).bind(issueId, network).first();
+    `SELECT i.id FROM flagged_issues i WHERE i.id = ? AND i.board_visible = 1 AND i.status != 'new' AND ${BOARD_NETWORK_MATCH}`,
+  ).bind(issueId, network, network).first();
 }
 
-// One vote per member per issue. A new vote replaces the old one, so only
-// the latest stance counts. Voting stops after the close date.
+// One vote per member per network. A new vote on that network replaces the
+// old one. A vote on Tourism does not change Business Leaders or Builders.
+// Voting stops after the close date, which is the same date on every network.
 export async function castVote(db, { issueId, network, memberId, now, stance }) {
   const issue = await db.prepare(
-    "SELECT id, vote_closes_on FROM flagged_issues WHERE id = ? AND network = ? AND board_visible = 1 AND status != 'new'",
-  ).bind(issueId, network).first();
+    `SELECT i.id, i.vote_closes_on FROM flagged_issues i WHERE i.id = ? AND i.board_visible = 1 AND i.status != 'new' AND ${BOARD_NETWORK_MATCH}`,
+  ).bind(issueId, network, network).first();
   if (!issue) return { ok: false, status: 404, error: "That issue is not available." };
   if (votingClosed(issue.vote_closes_on, now)) {
     return { ok: false, status: 403, error: `Voting on this issue closed on ${closeDateLabel(issue.vote_closes_on)}.` };
   }
   const next = voteStance(stance);
   if (!next) return { ok: false, status: 400, error: "Choose one of the two vote buttons." };
+  if (!NETWORK_IDS.includes(network)) return { ok: false, status: 404, error: "That issue is not available." };
   await db.prepare(
-    `INSERT INTO issue_votes (issue_id, member_id, stance, created_at) VALUES (?, ?, ?, ?)
-     ON CONFLICT(issue_id, member_id) DO UPDATE SET stance = excluded.stance, created_at = excluded.created_at`,
-  ).bind(issueId, memberId, next, new Date(now || Date.now()).toISOString()).run();
+    `INSERT INTO issue_votes (issue_id, network, member_id, stance, created_at) VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(issue_id, network, member_id) DO UPDATE SET stance = excluded.stance, created_at = excluded.created_at`,
+  ).bind(issueId, network, memberId, next, new Date(now || Date.now()).toISOString()).run();
   return { ok: true, stance: next };
 }
 
@@ -401,15 +432,17 @@ export async function issueBoardAdmin(db, issueId, now) {
   const boardFiles = await db.prepare(
     "SELECT id, filename, member_visible FROM flagged_issue_files WHERE issue_id = ? ORDER BY created_at, filename",
   ).bind(issueId).all();
+  const selected = await loadBoardNetworks(db, issueId);
+  const postedNetworks = selected.length ? selected : (fields?.network ? [fields.network] : []);
   const voters = await db.prepare(
-    `SELECT v.created_at, v.stance, m.email, COALESCE(NULLIF(p.name, ''), NULLIF(m.name, ''), m.email) AS display_name
+    `SELECT v.network, v.created_at, v.stance, m.email, COALESCE(NULLIF(p.name, ''), NULLIF(m.name, ''), m.email) AS display_name
      FROM issue_votes v
      JOIN members m ON m.id = v.member_id
      LEFT JOIN member_profiles p ON p.member_id = m.id
-     JOIN memberships ms ON ms.member_id = v.member_id AND ms.network = ? AND ms.status = 'approved'
+     JOIN memberships ms ON ms.member_id = v.member_id AND ms.network = v.network AND ms.status = 'approved'
      WHERE v.issue_id = ?
      ORDER BY v.created_at DESC`,
-  ).bind(fields?.network || "tourism", issueId).all();
+  ).bind(issueId).all();
   const comments = await db.prepare(
     `SELECT c.id, c.body, c.created_at, m.email, COALESCE(NULLIF(p.name, ''), NULLIF(m.name, ''), m.email) AS display_name
      FROM issue_comments c
@@ -418,32 +451,54 @@ export async function issueBoardAdmin(db, issueId, now) {
      WHERE c.issue_id = ?
      ORDER BY c.created_at DESC`,
   ).bind(issueId).all();
-  const voterRows = (voters.results || []).map((row) => ({ ...row, stance: voteStance(row.stance) || "support" }));
-  const supportVoters = voterRows.filter((row) => row.stance === "support");
-  const opposeVoters = voterRows.filter((row) => row.stance === "oppose");
-  const eligible = await eligibleCount(db, fields?.network || "tourism");
-  const votes = voterRows.length;
-  const levelInfo = voteLevel({ support: supportVoters.length, oppose: opposeVoters.length });
+  const voterRows = (voters.results || []).map((row) => ({ ...row, stance: voteStance(row.stance) || "support", network: row.network || fields?.network || "" }));
+  const voteNetworks = NETWORK_IDS.filter((id) => postedNetworks.includes(id) || voterRows.some((row) => row.network === id));
+  const networkVotes = [];
+  for (const id of voteNetworks) {
+    const supportVoters = voterRows.filter((row) => row.network === id && row.stance === "support");
+    const opposeVoters = voterRows.filter((row) => row.network === id && row.stance === "oppose");
+    const eligible = await eligibleCount(db, id);
+    const count = supportVoters.length + opposeVoters.length;
+    const levelInfo = voteLevel({ support: supportVoters.length, oppose: opposeVoters.length });
+    networkVotes.push({
+      id,
+      label: networkLabel(id),
+      posted: postedNetworks.includes(id),
+      support: supportVoters.length,
+      oppose: opposeVoters.length,
+      votes: count,
+      eligible,
+      participation: eligible ? count / eligible : 0,
+      leaderShare: levelInfo.leaderShare,
+      level: levelInfo.level,
+      percents: votePercents(supportVoters.length, opposeVoters.length),
+      supportVoters,
+      opposeVoters,
+    });
+  }
+  const home = networkVotes.find((item) => item.id === fields?.network) || networkVotes[0] || null;
   return {
     fields: fields || { board_visible: 0, board_title: "", board_line: "", board_summary: "", board_links: "", board_position: "reviewing", accepted_at: null },
     files: boardFiles.results || [],
-    support: supportVoters.length,
-    oppose: opposeVoters.length,
-    votes,
-    eligible,
-    participation: eligible ? votes / eligible : 0,
-    leaderShare: levelInfo.leaderShare,
-    level: levelInfo.level,
-    percents: votePercents(supportVoters.length, opposeVoters.length),
+    networks: postedNetworks,
+    networkVotes,
+    support: home?.support || 0,
+    oppose: home?.oppose || 0,
+    votes: home?.votes || 0,
+    eligible: home?.eligible || 0,
+    participation: home?.participation || 0,
+    leaderShare: home?.leaderShare || 0,
+    level: home?.level || "",
+    percents: home?.percents || votePercents(0, 0),
     closed: votingClosed(fields?.vote_closes_on, now),
-    supportVoters,
-    opposeVoters,
+    supportVoters: home?.supportVoters || [],
+    opposeVoters: home?.opposeVoters || [],
     comments: comments.results || [],
   };
 }
 
 export async function updateBoard(db, issueId, action, input, now, extras = {}) {
-  const current = await db.prepare("SELECT id, status, board_visible, accepted_at, deadline FROM flagged_issues WHERE id = ?").bind(issueId).first();
+  const current = await db.prepare("SELECT id, network, status, board_visible, accepted_at, deadline FROM flagged_issues WHERE id = ?").bind(issueId).first();
   if (!current) return { ok: false, error: "That issue is not available." };
   const willShow = action === "show" || (action === "save" && Number(current.board_visible) === 1);
   const parsed = validateBoardEdit(input, { requireLine: willShow });
@@ -458,6 +513,13 @@ export async function updateBoard(db, issueId, action, input, now, extras = {}) 
   if (prepared.value.length && (!extras.media || typeof extras.media.put !== "function")) {
     return { ok: false, status: 503, error: "File storage is not ready." };
   }
+  const explicitNetworks = String(input?.board_network_set ?? "") === "1";
+  let networks = explicitNetworks ? chosenNetworks(input?.board_network) : await loadBoardNetworks(db, issueId);
+  if (!networks.length) {
+    if (explicitNetworks) return { ok: false, error: "Choose at least one network." };
+    networks = NETWORK_IDS.includes(current.network) ? [current.network] : [];
+  }
+  if (!networks.length) return { ok: false, error: "Choose at least one network." };
   const { board_title: title, board_line: line, board_summary: summary, board_position: position, links } = parsed.value;
   const { vote_support_label: supportLabel, vote_oppose_label: opposeLabel } = parsed.value;
   let closesOn = parsed.value.vote_closes_on;
@@ -482,6 +544,7 @@ export async function updateBoard(db, issueId, action, input, now, extras = {}) 
         vote_support_label = ?, vote_oppose_label = ?, vote_closes_on = ?, board_links = ?
      WHERE id = ?`,
   ).bind(title, line, summary, position, status, visible, acceptedAt, now, supportLabel, opposeLabel, closesOn, JSON.stringify(links), issueId).run();
+  if (explicitNetworks || !(await loadBoardNetworks(db, issueId)).length) await saveBoardNetworks(db, issueId, networks);
   await db.prepare("UPDATE flagged_issue_files SET member_visible = 0 WHERE issue_id = ?").bind(issueId).run();
   for (const id of [...chosen, ...newIds]) {
     await db.prepare("UPDATE flagged_issue_files SET member_visible = 1 WHERE id = ? AND issue_id = ?").bind(id, issueId).run();
@@ -498,8 +561,8 @@ export async function readBoardFile(db, media, { network, issueId, fileId }) {
      FROM flagged_issue_files f
      JOIN flagged_issues i ON i.id = f.issue_id
      WHERE f.id = ? AND f.issue_id = ? AND f.member_visible = 1
-       AND i.network = ? AND i.board_visible = 1 AND i.status != 'new'`,
-  ).bind(fileId, issueId, network).first();
+       AND i.board_visible = 1 AND i.status != 'new' AND ${BOARD_NETWORK_MATCH}`,
+  ).bind(fileId, issueId, network, network).first();
   if (!row || !media || typeof media.get !== "function") return null;
   const object = await media.get(row.storage_key);
   if (!object) return null;
@@ -509,8 +572,8 @@ export async function readBoardFile(db, media, { network, issueId, fileId }) {
 export async function boardCounts(db) {
   const result = await db.prepare(
     `SELECT i.id, i.board_visible, i.accepted_at,
-        (SELECT COUNT(*) FROM issue_votes v WHERE v.issue_id = i.id AND v.stance = 'support') AS support,
-        (SELECT COUNT(*) FROM issue_votes v WHERE v.issue_id = i.id AND v.stance = 'oppose') AS oppose,
+        (SELECT COUNT(*) FROM issue_votes v WHERE v.issue_id = i.id AND v.network = i.network AND v.stance = 'support') AS support,
+        (SELECT COUNT(*) FROM issue_votes v WHERE v.issue_id = i.id AND v.network = i.network AND v.stance = 'oppose') AS oppose,
         (SELECT COUNT(*) FROM issue_comments c WHERE c.issue_id = i.id) AS comments
      FROM flagged_issues i`,
   ).bind().all();
@@ -532,6 +595,12 @@ export async function deleteBoardRowsForMember(db, memberId) {
 }
 
 export async function deleteBoardRowsForIssue(db, issueId) {
+  try {
+    await db.prepare("DELETE FROM issue_board_networks WHERE issue_id = ?").bind(issueId).run();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (!/no such table/i.test(message)) throw error;
+  }
   await db.prepare("DELETE FROM issue_votes WHERE issue_id = ?").bind(issueId).run();
   await db.prepare("DELETE FROM issue_comments WHERE issue_id = ?").bind(issueId).run();
 }

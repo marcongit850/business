@@ -38,6 +38,9 @@ const CSS = `
 .stack .board-file-picks { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 .stack .board-file-picks label { display: flex; gap: 8px; align-items: center; font-size: 16px; font-weight: 700; letter-spacing: 0; text-transform: none; }
 .stack .board-file-picks input { width: auto; }
+.stack .board-network-picks { display: grid; gap: 8px; }
+.stack .board-network-picks label { display: flex; gap: 8px; align-items: center; font-size: 16px; font-weight: 700; letter-spacing: 0; text-transform: none; }
+.stack .board-network-picks input { width: auto; }
 .hub-table { width: 100%; border-collapse: collapse; background: #fff; }
 .hub-table th, .hub-table td { text-align: left; padding: 12px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
 .hub-table th { font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; }
@@ -1864,6 +1867,14 @@ function boardLinkRows(issue) {
   return rows.join("");
 }
 
+function boardNetworkChecks(selected) {
+  const picked = new Set(selected || []);
+  return `<div class="board-network-picks">${NETWORK_IDS.map((id) => {
+    const checked = picked.has(id) ? " checked" : "";
+    return `<label><input type="checkbox" name="board_network" value="${id}"${checked}> ${escapeHtml(networkLabel(id))}</label>`;
+  }).join("")}</div>`;
+}
+
 function boardFilePicks(issue, files) {
   const rows = Array.isArray(files) ? files : [];
   if (!rows.length) return `<p class="meta">No files on this issue yet.</p>`;
@@ -1986,9 +1997,20 @@ export function renderBoardAdminPanel({ session, issue, board }) {
   const closeHint = memberDate
     ? `The member said the meeting or deadline is ${escapeHtml(closeDateLabel(memberDate))}. When you first accept an issue and leave this blank, voting closes on that date.`
     : `No date from the member. If you leave this blank, voting stays open.`;
-  const pct = Math.round((board.participation || 0) * 100);
-  const levelPill = board.level === "formal" ? "Formal stance" : board.level === "involved" ? "Involved" : "No votes yet";
   const votingState = board.closed ? `Voting closed ${escapeHtml(closeDateLabel(closesOn))}` : closesOn ? `Voting open through ${escapeHtml(closeDateLabel(closesOn))}` : "Voting open, no close date";
+  const networkNames = (board.networks || []).map((id) => networkLabel(id)).filter(Boolean).join(", ");
+  const networkVotes = (board.networkVotes || []).map((item) => {
+    const pct = Math.round((item.participation || 0) * 100);
+    const levelPill = item.level === "formal" ? "Formal stance" : item.level === "involved" ? "Involved" : "No votes yet";
+    const off = item.posted ? "" : `<p class="meta">Not on this board now. These votes stay on file.</p>`;
+    return `<h3>${escapeHtml(item.label)} votes (admin only)</h3>
+      ${off}
+      <p class="app-pills"><span class="pill">Support: ${item.support} (${item.percents.support}%)</span><span class="pill">Oppose: ${item.oppose} (${item.percents.oppose}%)</span><span class="pill">Voted: ${item.votes} of ${item.eligible} members (${pct}%)</span><span class="pill">${levelPill}</span></p>
+      <h3>Members who chose "${escapeHtml(supportLabel || DEFAULT_SUPPORT_LABEL)}" (admin only)</h3>
+      ${voterList(item.supportVoters, "No one yet.")}
+      <h3>Members who chose "${escapeHtml(opposeLabel || DEFAULT_OPPOSE_LABEL)}" (admin only)</h3>
+      ${voterList(item.opposeVoters, "No one yet.")}`;
+  }).join("");
   const comments = board.comments.length
     ? `<ul class="admin-comments">${board.comments.map((row) => `<li><p class="meta">${escapeHtml(row.display_name || "")} · ${escapeHtml(formatWhen(row.created_at))} CT</p><p class="issue-body">${escapeHtml(row.body || "")}</p></li>`).join("")}</ul>`
     : `<p>No comments yet.</p>`;
@@ -1999,8 +2021,8 @@ export function renderBoardAdminPanel({ session, issue, board }) {
        <button class="button secondary" type="submit" name="action" value="save">Save without showing</button>`;
   return `<section class="admin-board" id="board">
       <h2>Members' board</h2>
-      <p class="app-pills">${stateLine}<span class="pill">Support: ${board.support} (${board.percents.support}%)</span><span class="pill">Oppose: ${board.oppose} (${board.percents.oppose}%)</span><span class="pill">Voted: ${board.votes} of ${board.eligible} members (${pct}%)</span><span class="pill">${levelPill}</span><span class="pill">${votingState}</span><span class="pill">Comments: ${board.comments.length}</span></p>
-      <p class="meta">Members see the board title, the one-line summary, the description, the links, and the files you show, plus our position and the status. They vote support or oppose and can change their vote until voting closes. They can send a private comment. They see percentages only, never names or counts.</p>
+      <p class="app-pills">${stateLine}<span class="pill">${escapeHtml(networkNames || "No network")}</span><span class="pill">${votingState}</span><span class="pill">Comments: ${board.comments.length}</span></p>
+      <p class="meta">Members of each network you check see the board title, the one-line summary, the description, the links, and the files you show, plus our position and the status. Each network's votes are counted on their own. A member can vote only on a network they belong to. They see percentages only, never names or counts.</p>
       <form class="stack" method="post" enctype="multipart/form-data" action="/admin/issues/${escapeHtml(issue.id)}/board">
         <input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}">
         <label>Board title<input name="board_title" maxlength="${BOARD_TITLE_LIMIT}" value="${escapeHtml(issue.board_title || "")}" placeholder="${escapeHtml(issue.title || "")}"></label>
@@ -2016,7 +2038,7 @@ export function renderBoardAdminPanel({ session, issue, board }) {
         </fieldset>
         <fieldset style="border:0;padding:0;margin:0">
           <legend style="font-weight:700;margin-bottom:6px">Files for members</legend>
-          <p class="meta">PDF, images, or Word documents. Up to 5 files on the member card, 10 MB each. Check a file to show it to approved members of this network while the issue is on the board. Unchecked files stay private to admin. Files you attach here are shown on the member card.</p>
+          <p class="meta">PDF, images, or Word documents. Up to 5 files on the member card, 10 MB each. Check a file to show it to approved members of a network where this issue is on the board. Unchecked files stay private to admin. Files you attach here are shown on the member card.</p>
           ${boardFilePicks(issue, board.files)}
           <label>Attach files<input type="file" name="board_files" multiple accept="${BOARD_FILE_ACCEPT}"></label>
         </fieldset>
@@ -2032,15 +2054,18 @@ export function renderBoardAdminPanel({ session, issue, board }) {
           <p class="meta">Leave blank to use the standard labels. Change them only when the standard wording would be confusing for this issue.</p>
           <label>Voting closes at the end of<input type="date" name="vote_closes_on" value="${escapeHtml(closeValue)}"></label>
           <p class="meta">Central Time. After this date members cannot vote or change a vote, and results stay visible. ${closeHint}</p>
-          <p class="meta">Status levels use the share of votes cast that the leading side holds (the larger of support or oppose, out of all votes): Involved at ${Math.round(INVOLVED_SHARE * 100)}% or more, Formal stance at ${Math.round(FORMAL_SHARE * 100)}% or more. You always see the counts and who voted. Members see results only after ${RESULTS_VOTE_FLOOR} votes are in, or once voting is closed.</p>
+          <p class="meta">Status levels use the share of votes cast on that network that the leading side holds (the larger of support or oppose, out of all votes on that network): Involved at ${Math.round(INVOLVED_SHARE * 100)}% or more, Formal stance at ${Math.round(FORMAL_SHARE * 100)}% or more. You always see each network's counts and who voted. Members of that network see results only after ${RESULTS_VOTE_FLOOR} votes are in on that network, or once voting is closed.</p>
+        </fieldset>
+        <fieldset style="border:0;padding:0;margin:0 0 16px">
+          <legend style="font-weight:700;margin-bottom:6px">Networks</legend>
+          <p class="meta">Show this one issue on Business Leaders, Builders, Tourism, or any combination. The title, description, links, and files stay the same on every network you check. Votes stay separate.</p>
+          <input type="hidden" name="board_network_set" value="1">
+          ${boardNetworkChecks(board.networks)}
         </fieldset>
         <label>Board status<select name="status">${options}</select></label>
         <div class="board-admin-buttons" style="display:flex;gap:12px;flex-wrap:wrap">${primary}</div>
       </form>
-      <h3>Members who chose "${escapeHtml(supportLabel || DEFAULT_SUPPORT_LABEL)}" (admin only)</h3>
-      ${voterList(board.supportVoters, "No one yet.")}
-      <h3>Members who chose "${escapeHtml(opposeLabel || DEFAULT_OPPOSE_LABEL)}" (admin only)</h3>
-      ${voterList(board.opposeVoters, "No one yet.")}
+      ${networkVotes}
       <h3>Comments (admin only)</h3>
       ${comments}
     </section>`;
