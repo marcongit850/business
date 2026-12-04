@@ -241,7 +241,7 @@ test("copied logos match the files in this repo", () => {
 });
 
 test("member network copy does not use em or en dashes", () => {
-  for (const file of ["../src/networks.js", "../src/hub-pages.js", "../src/hub.js", "../src/hosts.js", "../src/text.js", "../src/issue-board.js", "../docs/member-hub.md"]) {
+  for (const file of ["../src/networks.js", "../src/hub-pages.js", "../src/hub.js", "../src/hosts.js", "../src/text.js", "../src/issue-board.js", "../src/hub-favicons.js", "../docs/member-hub.md"]) {
     const text = readFileSync(new URL(file, import.meta.url), "utf8");
     assert.equal(/[—–]/.test(text), false, file);
   }

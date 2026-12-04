@@ -2,6 +2,7 @@ import { EmailMessage } from "cloudflare:email";
 import { handleHub, recordBusinessApplication } from "./hub.js";
 import { renderLogin } from "./hub-pages.js";
 import { hubHero } from "./hub-hero.js";
+import { hubFaviconAsset } from "./hub-favicons.js";
 import { networkLogo } from "./network-logos.js";
 import { pwaAsset } from "./pwa.js";
 import { HUB_ASSET_PREFIX, isTourismHost, requestPinnedNetwork, rewriteCssAssetUrls, tourismDomainRedirect } from "./hosts.js";
@@ -143,6 +144,12 @@ async function serveHubAsset(request, path) {
   if (logo) {
     return new Response(head ? null : logo.bytes, {
       headers: { ...HEADERS, "Content-Type": logo.type, "Cache-Control": "public, max-age=86400" },
+    });
+  }
+  const favicon = hubFaviconAsset(inner);
+  if (favicon) {
+    return new Response(head ? null : favicon.bytes, {
+      headers: { ...HEADERS, "Content-Type": favicon.type, "Cache-Control": "public, max-age=86400" },
     });
   }
   const allowed = inner === "/styles.css" || inner === "/favicon.png" || inner === "/apple-touch-icon.png" || inner === "/robots.txt" || inner.startsWith("/fonts/") || inner.endsWith(".png") || inner.endsWith(".jpg") || inner.endsWith(".jpeg") || inner.endsWith(".webp");
