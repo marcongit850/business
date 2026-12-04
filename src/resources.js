@@ -71,9 +71,15 @@ function memberList(members) {
 function meetingTypes(types) {
   return types.map((type) => `<article class="meeting-type">
     <h3>${escapeHtml(type.name)}</h3>
-    <p>${escapeHtml(type.summary)}</p>
+    ${type.summary ? `<p>${escapeHtml(type.summary)}</p>` : ""}
     <p class="resource-source"><a href="${escapeHtml(type.sourceUrl)}">${escapeHtml(type.sourceLabel || "County source")}</a></p>
   </article>`).join("\n");
+}
+
+function optionalParagraph(text, className) {
+  if (!text) return "";
+  const cls = className ? ` class="${className}"` : "";
+  return `<p${cls}>${escapeHtml(text)}</p>`;
 }
 
 export function renderResourcesArticle(data = RESOURCES) {
@@ -82,33 +88,21 @@ export function renderResourcesArticle(data = RESOURCES) {
   const commissioners = data.commissioners;
   const boards = data.boards;
   const later = data.comingLater;
-  const district = commissioners.districtThree;
 
   const boardHtml = boards.items.map((board) => {
-    const unnamed = board.unnamedSeats?.length
-      ? `<p>The county lists these seats by role and does not publish a person's name for them: ${escapeHtml(board.unnamedSeats.join("; "))}.</p>`
-      : "";
-    const alternate = board.alternateRoster
-      ? `<div class="roster-note">
-          <h4>Second county list</h4>
-          <p>${escapeHtml(board.alternateRoster.label)}</p>
-          ${memberList(board.alternateRoster.members)}
-        </div>`
-      : "";
+    const members = [
+      ...(board.members || []),
+      ...(board.unnamedSeats || []).map((role) => ({ name: role, role: "", term: "" })),
+    ];
     return `<article class="board-block" id="${escapeHtml(board.name).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}">
       <h3>${escapeHtml(board.name)}</h3>
-      ${board.nameNote ? `<p class="name-note">${escapeHtml(board.nameNote)}</p>` : ""}
-      <p>${escapeHtml(board.summary)}</p>
-      <h4>People the county lists</h4>
-      ${board.members?.length ? memberList(board.members) : `<p>The county does not list current members by name.</p>`}
-      ${unnamed}
-      ${alternate}
+      ${optionalParagraph(board.summary)}
+      ${members.length ? `<h4>Members</h4>${memberList(members)}` : ""}
       ${sourceLine(board.sources)}
     </article>`;
   }).join("\n");
 
   const laterHtml = later.items.map((item) => `<article class="later-card">
-    <p class="eyebrow">Coming later</p>
     <h3>${escapeHtml(item.title)}</h3>
     <p>${escapeHtml(item.note)}</p>
   </article>`).join("\n");
@@ -252,8 +246,7 @@ export function renderResourcesArticle(data = RESOURCES) {
     <div class="apply-copy resources-page">
       <p class="eyebrow">Public county information</p>
       <h1>Resources</h1>
-      <p class="resources-lede">${escapeHtml(data.intro)}</p>
-      <p>${escapeHtml(data.checkedLine)}</p>
+      ${optionalParagraph(data.intro, "resources-lede")}
       <ul class="jump-links">
         <li><a href="#meetings">Meetings and agendas</a></li>
         <li><a href="#budget">County budget</a></li>
@@ -264,9 +257,9 @@ export function renderResourcesArticle(data = RESOURCES) {
 
       <section id="meetings">
         <h2>${escapeHtml(meetings.heading)}</h2>
-        <p>${escapeHtml(meetings.intro)}</p>
+        ${optionalParagraph(meetings.intro)}
         ${linkList(meetings.links)}
-        <h3>Meeting types the county names</h3>
+        <h3>Meeting types</h3>
         ${meetingTypes(meetings.types)}
         <h3>Other public meeting types on the county list</h3>
         ${meetingTypes(meetings.otherTypes)}
@@ -280,29 +273,22 @@ export function renderResourcesArticle(data = RESOURCES) {
 
       <section id="commissioners">
         <h2>${escapeHtml(commissioners.heading)}</h2>
-        <p>${escapeHtml(commissioners.intro)}</p>
+        ${optionalParagraph(commissioners.intro)}
         <div class="person-grid">
           ${commissioners.people.map(personCard).join("\n")}
-        </div>
-        <div class="district-note">
-          <h3>${escapeHtml(district.heading)}</h3>
-          <p>${escapeHtml(district.office)}</p>
-          <p><a href="${escapeHtml(telHref(district.phone))}">${escapeHtml(district.phone)}</a></p>
-          ${district.paragraphs.map((paragraph) => `<p>${escapeHtml(paragraph)}</p>`).join("\n")}
-          ${sourceLine(district.sources)}
         </div>
         ${sourceLine(commissioners.sources)}
       </section>
 
       <section id="boards">
         <h2>${escapeHtml(boards.heading)}</h2>
-        <p>${escapeHtml(boards.intro)}</p>
+        ${optionalParagraph(boards.intro)}
         ${boardHtml}
       </section>
 
       <section id="coming-later">
         <h2>${escapeHtml(later.heading)}</h2>
-        <p>${escapeHtml(later.intro)}</p>
+        ${optionalParagraph(later.intro)}
         <div class="later-grid">${laterHtml}</div>
       </section>
     </div>
