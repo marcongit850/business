@@ -1374,22 +1374,51 @@ async function loadMemberRows(db, withLogins) {
       ) logins ON logins.email = m.email`
     : "";
   const loginGroup = withLogins ? ", logins.login_count, logins.last_login_at" : "";
-  const result = await db.prepare(`SELECT m.id, m.email, m.name, COALESCE(p.name, '') AS profile_name,
-      GROUP_CONCAT(ms.network) AS networks, ${loginSelect}
+  const result = await db.prepare(`SELECT m.id, m.email, m.name, m.created_at AS member_created_at, COALESCE(p.name, '') AS profile_name,
+      GROUP_CONCAT(ms.network || ' ' || COALESCE(ms.created_at, '')) AS memberships, ${loginSelect}
     FROM members m
     JOIN memberships ms ON ms.member_id = m.id AND ms.status = 'approved'
     LEFT JOIN member_profiles p ON p.member_id = m.id
     ${loginJoin}
-    GROUP BY m.id, m.email, m.name, p.name${loginGroup}`).bind().all();
-  return (result.results || []).map((row) => ({
-    id: row.id,
-    email: row.email,
-    name: row.name || "",
-    display_name: row.profile_name || row.name || row.email,
-    networks: String(row.networks || "").split(",").filter(Boolean).sort(),
-    login_count: Number(row.login_count) || 0,
-    last_login_at: row.last_login_at || "",
-  }));
+    GROUP BY m.id, m.email, m.name, m.created_at, p.name${loginGroup}`).bind().all();
+  return (result.results || []).map((row) => {
+    const memberships = membershipDates(row.memberships);
+    return {
+      id: row.id,
+      email: row.email,
+      name: row.name || "",
+      display_name: row.profile_name || row.name || row.email,
+      networks: memberships.map((item) => item.network).sort(),
+      memberships,
+      member_created_at: row.member_created_at || "",
+      login_count: Number(row.login_count) || 0,
+      last_login_at: row.last_login_at || "",
+    };
+  });
+}
+
+function membershipDates(value) {
+  const items = [];
+  for (const part of String(value || "").split(",")) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    const space = trimmed.indexOf(" ");
+    const network = networkId(space === -1 ? trimmed : trimmed.slice(0, space));
+    const createdAt = space === -1 ? "" : trimmed.slice(space + 1).trim();
+    if (!network) continue;
+    items.push({ network, created_at: createdAt });
+  }
+  return items;
+}
+
+function memberSinceDate(row, network) {
+  const memberships = Array.isArray(row?.memberships) ? row.memberships : [];
+  if (network) {
+    const match = memberships.find((item) => item.network === network);
+    return match?.created_at || row?.member_created_at || "";
+  }
+  const dates = memberships.map((item) => item.created_at).filter(Boolean).sort();
+  return dates[0] || row?.member_created_at || "";
 }
 
 function memberMatchesName(row, query) {
@@ -1436,7 +1465,11 @@ async function listMembers(db, session, page, url, env) {
   const matched = sortMemberRows(shown.filter((row) => memberMatchesName(row, query)), sort);
   const window = pageWindow(matched.length, requestedPage);
   const totals = await pointsTotals(db);
-  const withPoints = matched.slice(window.offset, window.offset + window.size).map((row) => ({ ...row, points: totals.get(row.id) || 0 }));
+  const withPoints = matched.slice(window.offset, window.offset + window.size).map((row) => ({
+    ...row,
+    points: totals.get(row.id) || 0,
+    member_since: memberSinceDate(row, network),
+  }));
   return page(renderMembers({ env, 
     session,
     rows: withPoints,

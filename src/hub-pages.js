@@ -1166,6 +1166,11 @@ function memberCountLabel(count) {
   return count === 1 ? "1 member" : `${count} members`;
 }
 
+function memberSinceText(iso) {
+  const when = formatWhen(iso);
+  return when ? `${when} CT` : "";
+}
+
 function memberEmptyMessage(network, query) {
   if (query && network) return "No members match that name in this network.";
   if (query) return "No members match that name.";
@@ -1180,11 +1185,12 @@ export function renderMembers({ session, rows, sort = "name", network = "", quer
     ? rows.map((row) => `<tr>
         <td><a class="text-link" href="/admin/members/${escapeHtml(row.id)}">${escapeHtml(row.display_name)}</a><div class="meta">${escapeHtml(row.email)}</div></td>
         <td>${row.networks.map((item) => `<span class="pill">${escapeHtml(networkLabel(item))}</span>`).join(" ")}</td>
+        <td><span class="col-label">Member as of</span>${escapeHtml(memberSinceText(row.member_since))}</td>
         <td><span class="col-label">Logins</span>${escapeHtml(String(Number(row.login_count) || 0))}</td>
         <td><span class="col-label">Last login</span>${escapeHtml(formatLoginWhen(row.last_login_at))}</td>
         <td><span class="col-label">Points</span>${escapeHtml(String(Number(row.points) || 0))}</td>
       </tr>`).join("")
-    : `<tr><td colspan="5">${escapeHtml(memberEmptyMessage(network, query))}</td></tr>`;
+    : `<tr><td colspan="6">${escapeHtml(memberEmptyMessage(network, query))}</td></tr>`;
   const sortField = sort === "name" ? "" : `<input type="hidden" name="sort" value="${escapeHtml(sort)}">`;
   const pager = listPager({ path: "/admin/members", network, sort, query, page, pages });
   return shell({
@@ -1207,7 +1213,7 @@ export function renderMembers({ session, rows, sort = "name", network = "", quer
         <button class="button" type="submit">Filter</button>
       </form>
       <p class="meta">${escapeHtml(memberCountLabel(count))}</p>
-      <table class="hub-table"><thead><tr><th>${memberSortLink("Member", "name", sort, network, query)}</th><th>Networks</th><th>${memberSortLink("Logins", "logins", sort, network, query)}</th><th>${memberSortLink("Last login", "last", sort, network, query)}</th><th>Points</th></tr></thead><tbody>${bodyRows}</tbody></table>
+      <table class="hub-table"><thead><tr><th>${memberSortLink("Member", "name", sort, network, query)}</th><th>Networks</th><th>Member as of</th><th>${memberSortLink("Logins", "logins", sort, network, query)}</th><th>${memberSortLink("Last login", "last", sort, network, query)}</th><th>Points</th></tr></thead><tbody>${bodyRows}</tbody></table>
       ${pager}`,
   });
 }

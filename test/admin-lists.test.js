@@ -3,6 +3,7 @@ import { timingSafeEqual } from "node:crypto";
 import { registerHooks } from "node:module";
 import test from "node:test";
 import { ADMIN_LIST_PAGE_SIZE } from "../src/hub-pages.js";
+import { formatWhen } from "../src/text.js";
 import { openHubDb } from "./d1.js";
 
 if (typeof crypto.subtle.timingSafeEqual !== "function") {
@@ -471,6 +472,71 @@ test("bulk approve only includes pending applications on the current page", asyn
     assert.equal(againLocation.searchParams.get("q"), "queue");
     assert.equal((await db.prepare("SELECT status FROM applications WHERE id = ?").bind(applicationId(1)).first()).status, "approved");
     assert.equal((await db.prepare("SELECT status FROM applications WHERE id = ?").bind(applicationId(90)).first()).status, "pending");
+  } finally {
+    db.close();
+  }
+});
+
+test("the members list shows the stored membership date", async () => {
+  const db = openHubDb();
+  const env = envFor(db);
+  await session(db);
+  const ada = memberId(1);
+  const bea = memberId(2);
+  const account = "2026-01-15T18:00:00.000Z";
+  const business = "2026-02-02T18:00:00.000Z";
+  const tourism = "2026-03-03T18:00:00.000Z";
+  const denied = "2025-12-01T18:00:00.000Z";
+  const fallback = "2026-01-20T18:00:00.000Z";
+  const later = "2026-06-06T18:00:00.000Z";
+  const shown = (iso) => `${formatWhen(iso)} CT`;
+  await db.prepare("INSERT INTO members (id, email, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)").bind(ada, "ada@example.com", "Ada Example", account, account).run();
+  await db.prepare("INSERT INTO memberships (member_id, network, role, status, created_at, updated_at) VALUES (?, 'business', 'member', 'approved', ?, ?)").bind(ada, business, business).run();
+  await db.prepare("INSERT INTO memberships (member_id, network, role, status, created_at, updated_at) VALUES (?, 'tourism', 'member', 'approved', ?, ?)").bind(ada, tourism, tourism).run();
+  await db.prepare("INSERT INTO memberships (member_id, network, role, status, created_at, updated_at) VALUES (?, 'builders', 'member', 'denied', ?, ?)").bind(ada, denied, denied).run();
+  await db.prepare("INSERT INTO members (id, email, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)").bind(bea, "bea@example.com", "Bea Quiet", fallback, fallback).run();
+  await db.prepare("INSERT INTO memberships (member_id, network, role, status, created_at, updated_at) VALUES (?, 'business', 'member', 'approved', '', ?)").bind(bea, fallback).run();
+  try {
+    const all = await call(env, "/admin/members");
+    const allHtml = await all.text();
+    const head = allHtml.slice(allHtml.indexOf("<thead"), allHtml.indexOf("</thead>"));
+    assert.match(head, /Networks<\/th><th>Member as of<\/th><th><a class="text-link" href="\/admin\/members\?sort=logins">Logins<\/a>/);
+    const adaAll = row(allHtml, ada);
+    assert.match(adaAll, /Business Leaders/);
+    assert.match(adaAll, /Tourism/);
+    assert.equal(adaAll.includes("Builders"), false);
+    assert.match(adaAll, new RegExp(`col-label">Member as of</span>${shown(business).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
+    assert.equal(adaAll.includes(shown(tourism)), false);
+    assert.equal(adaAll.includes(shown(account)), false);
+    assert.equal(adaAll.includes(shown(denied)), false);
+    assert.match(row(allHtml, bea), new RegExp(shown(fallback).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+
+    const businessPage = await call(env, "/admin/members?network=business");
+    const businessHtml = await businessPage.text();
+    assert.match(row(businessHtml, ada), new RegExp(shown(business).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+    assert.match(row(businessHtml, bea), new RegExp(shown(fallback).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+    const tourismPage = await call(env, "/admin/members?network=tourism");
+    const tourismHtml = await tourismPage.text();
+    assert.match(row(tourismHtml, ada), new RegExp(shown(tourism).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+    assert.equal(tourismHtml.includes(bea), false);
+    assert.equal(tourismHtml.includes(shown(business)), false);
+
+    await db.prepare(`INSERT INTO memberships (member_id, network, role, status, created_at, updated_at)
+      VALUES (?, 'business', 'member', 'approved', ?, ?)
+      ON CONFLICT(member_id, network) DO UPDATE SET status = 'approved', updated_at = excluded.updated_at`).bind(ada, later, later).run();
+    const kept = await db.prepare("SELECT created_at, updated_at FROM memberships WHERE member_id = ? AND network = 'business'").bind(ada).first();
+    assert.equal(kept.created_at, business);
+    assert.equal(kept.updated_at, later);
+    const again = await call(env, "/admin/members?network=business&q=ada");
+    const againHtml = await again.text();
+    assert.match(row(againHtml, ada), new RegExp(shown(business).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+    assert.equal(againHtml.includes(shown(later)), false);
+
+    const applications = await call(env, "/admin");
+    assert.equal((await applications.text()).includes("Member as of"), false);
+    const empty = await call(env, "/admin/members?network=builders");
+    assert.match(await empty.text(), /colspan="6"/);
+    assert.equal(/[—–]/.test(allHtml + businessHtml + tourismHtml + againHtml), false);
   } finally {
     db.close();
   }
