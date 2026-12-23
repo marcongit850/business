@@ -123,11 +123,13 @@ test("magic link copy uses the network name and the shared from address", () => 
   assert.equal(/[—–]/.test(message.raw), false);
 });
 
-test("approval can add every checked network and keeps the applied network", () => {
+test("approval uses every checked network and can override the applied network", () => {
   assert.deepEqual(approvalNetworks("builders", ["builders", "tourism", "nope"]), ["builders", "tourism"]);
-  assert.deepEqual(approvalNetworks("business", ["tourism", "builders"]), ["business", "builders", "tourism"]);
-  assert.deepEqual(approvalNetworks("tourism", []), ["tourism"]);
-  assert.deepEqual(approvalNetworks("other", ["business"]), []);
+  assert.deepEqual(approvalNetworks("business", ["tourism", "builders"]), ["builders", "tourism"]);
+  assert.deepEqual(approvalNetworks("tourism", ["builders"]), ["builders"]);
+  assert.deepEqual(approvalNetworks("tourism", ["tourism", "builders"]), ["builders", "tourism"]);
+  assert.deepEqual(approvalNetworks("tourism", []), []);
+  assert.deepEqual(approvalNetworks("other", ["business"]), ["business"]);
   const env = {
     MAILERLITE_GROUP_MASTER: " master ",
     MAILERLITE_GROUP_BUSINESS: "b",
@@ -151,15 +153,20 @@ test("approval can add every checked network and keeps the applied network", () 
     fields: {},
     notesReady: false,
   });
-  assert.match(html, /name="networks" value="builders" checked disabled/);
-  assert.match(html, /type="hidden" name="networks" value="builders"/);
+  assert.match(html, /name="networks" value="builders" checked/);
+  assert.equal(html.includes('name="networks" value="builders" checked disabled'), false);
+  assert.equal(html.includes('type="hidden" name="networks" value="builders"'), false);
+  assert.match(html, /Applied network/);
   assert.match(html, /name="networks" value="business"(?! checked)/);
   assert.match(html, /name="networks" value="tourism"/);
   assert.equal(/value="tourism"[^>]*disabled/.test(html), false);
   assert.equal(/value="business"[^>]*disabled/.test(html), false);
+  assert.equal(/value="builders"[^>]*disabled/.test(html), false);
   const deny = html.slice(html.indexOf('action="/admin/applications/11111111-1111-4111-8111-111111111111/deny"'));
   assert.equal(deny.includes('name="networks"'), false);
-  assert.match(html, /That network stays included/);
+  assert.match(html, /Keep that network, add others, or uncheck it to approve this person into a different network/);
+  assert.match(html, /Select at least one network/);
+  assert.equal(html.includes("That network stays included"), false);
   const hub = readFileSync(new URL("../src/hub.js", import.meta.url), "utf8");
   const approve = hub.slice(hub.indexOf("async function approveApplication"), hub.indexOf("async function denyApplication"));
   const denyFn = hub.slice(hub.indexOf("async function denyApplication"), hub.indexOf("async function listMembers"));
@@ -192,8 +199,31 @@ test("approval can add every checked network and keeps the applied network", () 
   assert.match(approved, /<span class="meta">Member<\/span>/);
   assert.match(approved, />Save networks</);
   assert.match(approved, />Deny</);
-  assert.match(approved, /name="networks" value="business" checked disabled/);
+  assert.match(approved, /name="networks" value="business" checked/);
+  assert.equal(approved.includes('name="networks" value="business" checked disabled'), false);
+  assert.match(approved, /Applied network/);
   assert.equal(/value="builders" checked/.test(approved), false);
+
+  const overridden = renderApplicationDetail({
+    session: { email: "marc@whpinc.com", csrf: "csrf-token" },
+    application: {
+      id: "11111111-1111-4111-8111-111111111111",
+      name: "Ada Example",
+      email: "ada@example.com",
+      network: "tourism",
+      status: "approved",
+      submitted_at: "2026-11-15T15:24:00.000Z",
+      source_url: "https://waltontourism.org/join",
+    },
+    fields: {},
+    memberNetworks: ["builders"],
+  });
+  assert.match(overridden, /Approved into: Builders/);
+  assert.match(overridden, /Source <a class="text-link" href="https:\/\/waltontourism.org\/join"/);
+  assert.match(overridden, /name="networks" value="builders" checked/);
+  assert.equal(/value="tourism" checked/.test(overridden), false);
+  assert.match(overridden, /name="networks" value="tourism"/);
+  assert.match(overridden, /Applied network/);
   const list = renderApplications({
     session: { email: "marc@whpinc.com", csrf: "csrf-token" },
     network: "",

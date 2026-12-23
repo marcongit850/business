@@ -858,8 +858,10 @@ async function applicationRoute(request, env, db, session, id, action, page, red
     const form = await request.formData();
     if (!(await csrfOk(session, form))) return page(renderMessage({ env, title: "Form expired", message: "The form expired. Reload the page and try again.", session, admin: true }), 403);
     if (action === "/notes") return addApplicationNote(db, session, application, form, page, redirect, env);
-    if (action === "/approve") await approveApplication(env, db, application, session.email, form);
-    else await denyApplication(db, application, session.email);
+    if (action === "/approve") {
+      const result = await approveApplication(env, db, application, session.email, form);
+      if (result?.error) return showApplication(db, session, application, result.error, "", 400, page, env);
+    } else await denyApplication(db, application, session.email);
     return redirect(`/admin/applications/${id}`);
   }
   if (request.method !== "GET" && request.method !== "HEAD") return page(renderMessage({ env, title: "Not found", message: "That page is not available.", session, admin: true }), 405);
@@ -1229,9 +1231,13 @@ async function bulkApproveApplications(request, env, db, session, page, redirect
   return redirect(applicationsReturn({ network, status, query, page: listPage, notice: bulkApproveNotice({ approved, skipped, failed }) }));
 }
 
+const NETWORK_REQUIRED = "Select at least one network.";
+
 async function approveApplication(env, db, application, reviewer, form) {
   const networks = approvalNetworks(application.network, form ? form.getAll("networks") : []);
+  if (!networks.length) return { error: NETWORK_REQUIRED };
   await applyApplicationApproval(env, db, application, reviewer, networks);
+  return { ok: true };
 }
 
 // Same result as Approve on the application page with its boxes left as shown.

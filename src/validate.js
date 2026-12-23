@@ -130,16 +130,14 @@ export function groupIdsForApproval(env, network) {
   return names.map((name) => String(env?.[name] ?? "").trim()).filter(Boolean);
 }
 
-export function approvalNetworks(applied, selected) {
-  const base = networkId(applied);
-  if (!base) return [];
-  const picked = new Set([base]);
+export function approvalNetworks(_applied, selected) {
   const values = Array.isArray(selected) ? selected : [];
+  const picked = new Set();
   for (const value of values) {
     const id = networkId(value);
     if (id) picked.add(id);
   }
-  return [base, ...NETWORK_IDS.filter((id) => id !== base && picked.has(id))];
+  return NETWORK_IDS.filter((id) => picked.has(id));
 }
 
 export function groupIdsForApprovals(env, networks) {
