@@ -126,7 +126,9 @@ test("saving networks adds a checked network and removes an unchecked one", asyn
     assert.match(detailHtml, /<span class="meta">Member<\/span>/);
     assert.match(detailHtml, />Save networks</);
     assert.match(detailHtml, />Deny</);
-    assert.match(detailHtml, /name="networks" value="business" checked disabled/);
+    assert.match(detailHtml, /name="networks" value="business" checked/);
+    assert.equal(detailHtml.includes('name="networks" value="business" checked disabled'), false);
+    assert.match(detailHtml, /Applied network/);
     assert.equal(/value="builders" checked/.test(detailHtml), false);
 
     const changed = await call(env, `/admin/applications/${APP}/approve`, {
@@ -181,14 +183,199 @@ test("saving networks adds a checked network and removes an unchecked one", asyn
     assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM application_notes WHERE application_id = ?").bind(APP).first()).n, notesBefore);
     assert.equal(calls.filter((item) => item.method === "DELETE").length, deletesBefore);
 
-    const tamper = await call(env, `/admin/applications/${APP}/approve`, {
+    const override = await call(env, `/admin/applications/${APP}/approve`, {
       method: "POST",
       token: ADMIN_TOKEN,
       form: networksForm(["builders"]),
     });
-    assert.equal(tamper.status, 303);
-    assert.equal(await membership(db, "business"), "approved");
+    assert.equal(override.status, 303);
+    assert.equal(await membership(db, "business"), "denied");
     assert.equal(await membership(db, "builders"), "approved");
+    const overridden = await (await call(env, `/admin/applications/${APP}`, { token: ADMIN_TOKEN })).text();
+    assert.match(overridden, /Approved into: Builders/);
+    assert.match(overridden, /name="networks" value="builders" checked/);
+    assert.equal(/value="business" checked/.test(overridden), false);
+    assert.match(overridden, /Applied network/);
+    const stored = await db.prepare("SELECT network, source_url, status FROM applications WHERE id = ?").bind(APP).first();
+    assert.equal(stored.network, "business");
+    assert.equal(stored.source_url, "https://waltonleaders.org/join");
+    assert.equal(stored.status, "approved");
+  } finally {
+    globalThis.fetch = originalFetch;
+    db.close();
+  }
+});
+
+const PENDING = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+const JEREMY = "jeremy@example.com";
+
+async function seedPendingTourism(db) {
+  await db.prepare(`INSERT INTO applications
+    (id, network, name, email, submitted_at, source_url, fields_json, status, created_at)
+    VALUES (?, 'tourism', 'Jeremy Russell', ?, ?, 'https://waltontourism.org/join', '{}', 'pending', ?)`).bind(PENDING, JEREMY, NOW, NOW).run();
+  await db.prepare(`INSERT INTO sessions (id, token_hash, email, csrf_token, expires_at, created_at)
+    VALUES ('sess-admin', ?, 'marc@whpinc.com', ?, '2099-01-01T00:00:00.000Z', ?)`).bind(await sha256(ADMIN_TOKEN), ADMIN_CSRF, NOW).run();
+}
+
+function envWithMail(db, sent) {
+  return {
+    ...envFor(db),
+    EMAIL: {
+      send: async (message) => {
+        sent.push(message);
+      },
+    },
+  };
+}
+
+async function membershipFor(db, email, network) {
+  const row = await db.prepare(`SELECT ms.status FROM members m
+    JOIN memberships ms ON ms.member_id = m.id
+    WHERE m.email = ? AND ms.network = ?`).bind(email, network).first();
+  return row?.status || "";
+}
+
+test("approving can override the applied network and route MailerLite and sign-in to the checked network", async () => {
+  const db = openHubDb();
+  await seedPendingTourism(db);
+  const sent = [];
+  const env = envWithMail(db, sent);
+  const calls = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url: String(url), method: init?.method || "GET", body: init?.body || "" });
+    return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
+  };
+  try {
+    const review = await (await call(env, `/admin/applications/${PENDING}`, { token: ADMIN_TOKEN })).text();
+    assert.match(review, /name="networks" value="tourism" checked/);
+    assert.equal(review.includes('name="networks" value="tourism" checked disabled'), false);
+    assert.match(review, /Applied network/);
+    assert.match(review, /Keep that network, add others, or uncheck it/);
+
+    const approved = await call(env, `/admin/applications/${PENDING}/approve`, {
+      method: "POST",
+      token: ADMIN_TOKEN,
+      form: networksForm(["builders"]),
+    });
+    assert.equal(approved.status, 303);
+    assert.equal(await membershipFor(db, JEREMY, "builders"), "approved");
+    assert.equal(await membershipFor(db, JEREMY, "tourism"), "");
+    assert.equal(await membershipFor(db, JEREMY, "business"), "");
+
+    const stored = await db.prepare("SELECT network, source_url, status, mailerlite_detail FROM applications WHERE id = ?").bind(PENDING).first();
+    assert.equal(stored.network, "tourism");
+    assert.equal(stored.source_url, "https://waltontourism.org/join");
+    assert.equal(stored.status, "approved");
+    assert.match(stored.mailerlite_detail, /Memberships added: Walton County Builders Network\./);
+    assert.equal(stored.mailerlite_detail.includes("Tourism"), false);
+
+    const note = await db.prepare("SELECT body FROM application_notes WHERE application_id = ?").bind(PENDING).first();
+    assert.equal(note.body, "Approved for Walton County Builders Network.");
+
+    const post = calls.find((item) => item.method === "POST" && item.url.endsWith("/subscribers"));
+    assert.ok(post);
+    const groups = JSON.parse(post.body).groups;
+    assert.deepEqual(groups, ["master-group", "builders-group", "builders-approved"]);
+    assert.equal(groups.includes("tourism-group"), false);
+    assert.equal(groups.includes("tourism-approved"), false);
+
+    const detail = await (await call(env, `/admin/applications/${PENDING}`, { token: ADMIN_TOKEN })).text();
+    assert.match(detail, /Approved into: Builders/);
+    assert.match(detail, /waltontourism.org\/join/);
+    assert.match(detail, /<span class="pill">Tourism<\/span>/);
+
+    const buildersLogin = await call(env, "/login/builders", {
+      method: "POST",
+      form: new URLSearchParams({ email: JEREMY }),
+    });
+    assert.equal(buildersLogin.status, 303);
+    assert.equal(sent.length, 1);
+    assert.match(sent[0].raw, /Sign in to Walton County Builders Network/);
+    assert.equal(sent[0].raw.includes("Tourism"), false);
+    assert.match(sent[0].raw, /hello@waltonleaders\.org/);
+    assert.equal(sent[0].raw.includes("marc@"), false);
+
+    const tourismLogin = await call(env, "/login/tourism", {
+      method: "POST",
+      form: new URLSearchParams({ email: JEREMY }),
+    });
+    assert.equal(tourismLogin.status, 303);
+    assert.equal(sent.length, 1);
+
+    const memberToken = "jeremy-session-token-jeremy-session-token-12";
+    await db.prepare(`INSERT INTO sessions (id, token_hash, email, csrf_token, expires_at, created_at)
+      VALUES ('sess-jeremy', ?, ?, 'jeremy-csrf', '2099-01-01T00:00:00.000Z', ?)`).bind(await sha256(memberToken), JEREMY, NOW).run();
+    const buildersHub = await call(env, "/hub/builders", { token: memberToken });
+    assert.equal(buildersHub.status, 200);
+    assert.match(await buildersHub.text(), /Walton County Builders Network/);
+    const tourismHub = await call(env, "/hub/tourism", { token: memberToken });
+    assert.equal(tourismHub.status, 404);
+  } finally {
+    globalThis.fetch = originalFetch;
+    db.close();
+  }
+});
+
+test("approving into multiple networks grants each checked network and its MailerLite groups", async () => {
+  const db = openHubDb();
+  await seedPendingTourism(db);
+  const env = envFor(db);
+  const calls = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url: String(url), method: init?.method || "GET", body: init?.body || "" });
+    return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
+  };
+  try {
+    const approved = await call(env, `/admin/applications/${PENDING}/approve`, {
+      method: "POST",
+      token: ADMIN_TOKEN,
+      form: networksForm(["tourism", "builders"]),
+    });
+    assert.equal(approved.status, 303);
+    assert.equal(await membershipFor(db, JEREMY, "tourism"), "approved");
+    assert.equal(await membershipFor(db, JEREMY, "builders"), "approved");
+    assert.equal(await membershipFor(db, JEREMY, "business"), "");
+
+    const post = calls.find((item) => item.method === "POST" && item.url.endsWith("/subscribers"));
+    assert.ok(post);
+    const groups = JSON.parse(post.body).groups;
+    assert.deepEqual(groups, ["master-group", "builders-group", "builders-approved", "tourism-group", "tourism-approved"]);
+
+    const note = await db.prepare("SELECT body FROM application_notes WHERE application_id = ?").bind(PENDING).first();
+    assert.equal(note.body, "Approved for Walton County Builders Network, Walton County Tourism Network.");
+    const detail = await (await call(env, `/admin/applications/${PENDING}`, { token: ADMIN_TOKEN })).text();
+    assert.match(detail, /Also added: Builders/);
+    assert.match(detail, /name="networks" value="tourism" checked/);
+    assert.match(detail, /name="networks" value="builders" checked/);
+  } finally {
+    globalThis.fetch = originalFetch;
+    db.close();
+  }
+});
+
+test("approving with no networks selected is rejected", async () => {
+  const db = openHubDb();
+  await seedPendingTourism(db);
+  const env = envFor(db);
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => {
+    throw new Error("MailerLite should not be called");
+  };
+  try {
+    const rejected = await call(env, `/admin/applications/${PENDING}/approve`, {
+      method: "POST",
+      token: ADMIN_TOKEN,
+      form: networksForm([]),
+    });
+    assert.equal(rejected.status, 400);
+    assert.match(await rejected.text(), /Select at least one network\./);
+    const stored = await db.prepare("SELECT status, network, source_url FROM applications WHERE id = ?").bind(PENDING).first();
+    assert.equal(stored.status, "pending");
+    assert.equal(stored.network, "tourism");
+    assert.equal(stored.source_url, "https://waltontourism.org/join");
+    assert.equal(await db.prepare("SELECT id FROM members WHERE email = ?").bind(JEREMY).first(), null);
   } finally {
     globalThis.fetch = originalFetch;
     db.close();

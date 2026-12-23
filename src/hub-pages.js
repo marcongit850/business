@@ -925,9 +925,27 @@ function sourceLine(value) {
   return `<p class="meta">Source ${inner}</p>`;
 }
 
+function membershipIds(networks) {
+  return Array.isArray(networks) ? networks : String(networks || "").split(",").map((item) => item.trim()).filter(Boolean);
+}
+
 function extraNetworkLabels(applied, networks) {
-  const have = new Set(Array.isArray(networks) ? networks : String(networks || "").split(",").map((item) => item.trim()).filter(Boolean));
+  const have = new Set(membershipIds(networks));
   return NETWORK_IDS.filter((id) => id !== applied && have.has(id)).map((id) => networkLabel(id)).filter(Boolean);
+}
+
+function approvedNetworkLabels(networks) {
+  const have = new Set(membershipIds(networks));
+  return NETWORK_IDS.filter((id) => have.has(id)).map((id) => networkLabel(id)).filter(Boolean);
+}
+
+function approvedNetworkNote(applied, networks) {
+  const members = membershipIds(networks);
+  if (members.length && !members.includes(applied)) {
+    return `Approved into: ${approvedNetworkLabels(members).join(", ")}`;
+  }
+  const extras = extraNetworkLabels(applied, members);
+  return extras.length ? `Also added: ${extras.join(", ")}` : "";
 }
 
 function loginLine(logins = {}) {
@@ -939,9 +957,9 @@ function loginLine(logins = {}) {
 function networkMembershipCell(row) {
   const primary = escapeHtml(networkLabel(row.network));
   if (row.status !== "approved") return primary;
-  const extras = extraNetworkLabels(row.network, row.member_networks);
-  if (!extras.length) return primary;
-  return `${primary}<div class="meta">Also added: ${escapeHtml(extras.join(", "))}</div>`;
+  const note = approvedNetworkNote(row.network, row.member_networks);
+  if (!note) return primary;
+  return `${primary}<div class="meta">${escapeHtml(note)}</div>`;
 }
 
 function applicationSelectCell(row) {
@@ -1079,39 +1097,59 @@ export function renderApplications({ session, network, status, rows, mailerNote,
   });
 }
 
-function networkChecks(applied, memberNetworks = [], lockApplied = true) {
+function networkChecks(applied, memberNetworks = [], defaultApplied = false) {
   const member = new Set(memberNetworks || []);
   return networkList().map((item) => {
-    const locked = lockApplied && item.id === applied;
     const isMember = member.has(item.id);
-    const box = locked
-      ? `<input type="checkbox" name="networks" value="${item.id}" checked disabled><input type="hidden" name="networks" value="${item.id}">`
-      : `<input type="checkbox" name="networks" value="${item.id}"${isMember ? " checked" : ""}>`;
-    const note = locked
+    const checked = isMember || (defaultApplied && item.id === applied);
+    const box = `<input type="checkbox" name="networks" value="${item.id}"${checked ? " checked" : ""}>`;
+    const note = applied && item.id === applied
       ? ` <span class="meta">Applied network</span>`
       : (isMember ? ` <span class="meta">Member</span>` : "");
     return `<label>${box} ${escapeHtml(item.name)}${note}</label>`;
   }).join("");
 }
 
+function networkApproveScript() {
+  return `<script>
+(function () {
+  var form = document.getElementById("approve-networks");
+  if (!form) return;
+  form.addEventListener("submit", function (event) {
+    var boxes = form.querySelectorAll('input[name="networks"]');
+    var any = false;
+    for (var i = 0; i < boxes.length; i += 1) if (boxes[i].checked) any = true;
+    if (any) return;
+    event.preventDefault();
+    var note = form.querySelector("[data-network-error]");
+    if (!note) return;
+    note.hidden = false;
+    note.textContent = "Select at least one network.";
+  });
+})();
+</script>`;
+}
+
 export function renderApplicationDetail({ session, application, fields, notes = [], message, noteDraft = "", notesReady = true, memberNetworks = [], logins = {}, referrerName = "", env } = {}) {
   const applied = networkById(application.network);
-  const actions = `<form method="post" action="/admin/applications/${escapeHtml(application.id)}/approve">
+  const actions = `<form id="approve-networks" method="post" action="/admin/applications/${escapeHtml(application.id)}/approve">
       <input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}">
       <fieldset class="check-list">
         <legend>Networks</legend>
-        <p class="meta">This application is for ${escapeHtml(applied?.name || "this network")}. That network stays included. Check every other network this person should belong to. Unchecking a network removes it.</p>
-        ${networkChecks(application.network, memberNetworks)}
+        <p class="meta">This application is for ${escapeHtml(applied?.name || "this network")}. Keep that network, add others, or uncheck it to approve this person into a different network. Select at least one network. Unchecking a network removes it.</p>
+        <p class="notice" data-network-error hidden>Select at least one network.</p>
+        ${networkChecks(application.network, memberNetworks, application.status !== "approved")}
       </fieldset>
       <button class="button" type="submit">${application.status === "approved" ? "Save networks" : "Approve"}</button>
     </form>
+    ${networkApproveScript()}
     <form method="post" action="/admin/applications/${escapeHtml(application.id)}/deny">
       <input type="hidden" name="csrf" value="${escapeHtml(session.csrf)}">
       <button class="button secondary" type="submit">Deny</button>
     </form>`;
   const network = networkLabel(application.network);
-  const also = application.status === "approved" ? extraNetworkLabels(application.network, memberNetworks) : [];
-  const alsoLine = also.length ? `<p class="meta">Also added: ${escapeHtml(also.join(", "))}</p>` : "";
+  const approvedNote = application.status === "approved" ? approvedNetworkNote(application.network, memberNetworks) : "";
+  const alsoLine = approvedNote ? `<p class="meta">${escapeHtml(approvedNote)}</p>` : "";
   const email = String(application.email || "").trim();
   const emailHtml = isEmail(email)
     ? `<a class="text-link" href="mailto:${escapeHtml(email)}">${escapeHtml(email)}</a>`

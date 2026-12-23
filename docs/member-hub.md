@@ -144,7 +144,7 @@ After the link is opened, the member lands on that network's hub. `/hub` sends t
 
 Admin pages work on every host. Admins can grant or remove networks from the member page as well as from an application.
 
-Approving an application can also add the other networks. The applied network stays included. Each checked network gets a membership. MailerLite is updated once with the master group plus that network's group and approved group, so each welcome automation can run. The application notes record the networks that were added.
+Approving an application uses the networks checked on the review form. The applied network starts checked and stays labeled, and the admin can keep it, add others, or uncheck it to approve the person into a different network. At least one network must be selected. Each checked network gets a membership. The application keeps its original network and source URL. MailerLite is updated once with the master group plus each approved network's group and approved group, so each welcome automation for those networks can run. The application notes record the networks that were added.
 
 Approving also copies that application's answers into blank profile fields. Company, phone, website, role, about, and any other answer that matches a profile column are copied. A value already on the profile is left as the member saved it. Answers stay as the applicant typed them. Opening the profile does the same fill for approved members whose fields are still blank, from their approved applications, oldest first.
 
